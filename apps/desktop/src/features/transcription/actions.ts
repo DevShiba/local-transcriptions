@@ -1,0 +1,161 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { AudioQuality, JobMetadata, Summary, TranscriptData } from "@/lib/types";
+
+export interface WhisperModel {
+  name: string;
+  path: string;
+  sizeMb: number;
+  active: boolean;
+}
+
+export interface PipelineStatus {
+  whisperCliPath: string;
+  whisperCliOk: boolean;
+  activeModelPath: string;
+  activeModelOk: boolean;
+  ffmpegPath: string;
+  ffmpegOk: boolean;
+  diarizationPythonOk: boolean;
+  diarizationHfTokenOk: boolean;
+  ollamaOk: boolean;
+  ollamaUrl: string;
+}
+
+export async function pickAudioFile(): Promise<string | null> {
+  return invoke<string | null>("pick_audio_file");
+}
+
+export async function startTranscription(params: {
+  inputPath?: string;
+  ytdlpUrl?: string;
+  audioQuality?: AudioQuality;
+  title: string;
+  language: string;
+  diarize: boolean;
+  twoChannel: boolean;
+  numSpeakers: number | null;
+  modelPath?: string | null;
+  diarizationModel?: string | null;
+}): Promise<JobMetadata> {
+  return invoke<JobMetadata>("start_transcription", {
+    inputPath: params.inputPath ?? null,
+    ytdlpUrl: params.ytdlpUrl ?? null,
+    audioQuality: params.audioQuality ?? null,
+    title: params.title,
+    language: params.language,
+    diarize: params.diarize,
+    twoChannel: params.twoChannel,
+    numSpeakers: params.numSpeakers,
+    modelPath: params.modelPath ?? null,
+    diarizationModel: params.diarizationModel ?? null,
+  });
+}
+
+export async function listWhisperModels(): Promise<WhisperModel[]> {
+  return invoke<WhisperModel[]>("list_whisper_models");
+}
+
+export async function getPipelineStatus(): Promise<PipelineStatus> {
+  return invoke<PipelineStatus>("get_pipeline_status");
+}
+
+export async function readTranscript(path: string): Promise<TranscriptData> {
+  return invoke<TranscriptData>("read_transcript", { path });
+}
+
+export async function saveTranscript(path: string, data: TranscriptData): Promise<void> {
+  return invoke("save_transcript", { path, data });
+}
+
+export async function loadJobs(): Promise<JobMetadata[]> {
+  return invoke<JobMetadata[]>("load_jobs");
+}
+
+export async function updateJobTags(jobId: string, tags: string[]): Promise<void> {
+  return invoke("update_job_tags", { jobId, tags });
+}
+
+export async function saveTextFile(params: {
+  content: string;
+  suggestedName: string;
+  filterName: string;
+  filterExt: string;
+}): Promise<boolean> {
+  return invoke<boolean>("save_text_file", {
+    content: params.content,
+    suggestedName: params.suggestedName,
+    filterName: params.filterName,
+    filterExt: params.filterExt,
+  });
+}
+
+export async function exportSummary(jobId: string, summaryId: string): Promise<boolean> {
+  return invoke<boolean>("export_summary", { jobId, summaryId });
+}
+
+export async function deleteJob(jobId: string): Promise<void> {
+  return invoke("delete_job", { jobId });
+}
+
+export async function deleteAllJobs(): Promise<void> {
+  return invoke("delete_all_jobs");
+}
+
+export async function deleteJobAudio(jobId: string): Promise<void> {
+  return invoke("delete_job_audio", { jobId });
+}
+
+export async function updateJobTitle(jobId: string, title: string | null): Promise<void> {
+  return invoke("update_job_title", { jobId, title });
+}
+
+export async function listOllamaModels(): Promise<string[]> {
+  return invoke<string[]>("list_ollama_models");
+}
+
+export async function generateSummary(params: {
+  id: string;
+  jobIds: string[];
+  transcriptJsonPaths: string[];
+  prompt: string;
+  language: string;
+  model: string;
+}): Promise<Summary> {
+  return invoke<Summary>("generate_summary", {
+    id: params.id,
+    jobIds: params.jobIds,
+    transcriptJsonPaths: params.transcriptJsonPaths,
+    prompt: params.prompt,
+    language: params.language,
+    model: params.model,
+  });
+}
+
+export async function loadSummaries(jobId: string): Promise<Summary[]> {
+  return invoke<Summary[]>("load_summaries", { jobId });
+}
+
+export async function loadAllSummaries(): Promise<Summary[]> {
+  return invoke<Summary[]>("load_all_summaries");
+}
+
+export async function deleteSummary(jobId: string, summaryId: string): Promise<void> {
+  return invoke("delete_summary", { jobId, summaryId });
+}
+
+export interface TranslationResult {
+  language: string;
+  path: string;
+}
+
+export async function translateTranscript(params: {
+  jobId: string;
+  targetLanguage: string;
+  model: string;
+}): Promise<TranslationResult> {
+  return invoke<TranslationResult>("translate_transcript", {
+    jobId: params.jobId,
+    targetLanguage: params.targetLanguage,
+    model: params.model,
+  });
+}

@@ -1,0 +1,32 @@
+[package]
+name = "transcription-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Tauri desktop app for local transcription"
+publish = false
+
+[lib]
+name = "transcription_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-opener = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-store = "2"
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+transcription-core = { path = "../../../crates/transcription-core" }
+tauri-plugin-dialog = "2.7.1"
+tokio = { version = "1.52.3", features = ["sync", "net", "io-util"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+chrono.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

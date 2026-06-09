@@ -1,0 +1,18 @@
+mod config;
+mod diarization;
+mod error;
+mod metadata;
+mod pipeline;
+mod speakers;
+mod srt;
+mod time;
+mod verify;
+
+pub use config::{AudioQuality, ConfigOverrides, PipelineConfig, find_on_path, read_dotenv};
+pub use diarization::{
+    DiarizationConfig, DiarizationProvider, DiarizationResult, SpeakerTurn, diarize,
+};
+pub use error::{PipelineError, Result};
+pub use metadata::{CommandResult, JobMetadata, JobStatus, TranscriptSegment};
+pub use pipeline::{transcribe, transcribe_with_progress};
+pub use verify::{RuntimeCheck, RuntimeReport, verify_runtime};
