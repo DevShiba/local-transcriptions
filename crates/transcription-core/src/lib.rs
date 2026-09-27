@@ -15,4 +15,7 @@ pub use diarization::{
 pub use error::{PipelineError, Result};
 pub use metadata::{CommandResult, JobMetadata, JobStatus, TranscriptSegment};
 pub use pipeline::{transcribe, transcribe_with_progress};
-pub use verify::{RuntimeCheck, RuntimeReport, verify_runtime};
+pub use verify::{
+    HardwareReport, RuntimeCheck, RuntimeReport, WhisperModelCandidate, list_whisper_models,
+    verify_runtime,
+};

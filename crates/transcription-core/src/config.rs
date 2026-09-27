@@ -286,7 +286,7 @@ pub(crate) fn make_absolute(project_root: &Path, path: &Path) -> PathBuf {
     }
 }
 
-fn resolve_executable(project_root: &Path, value: &str) -> String {
+pub(crate) fn resolve_executable(project_root: &Path, value: &str) -> String {
     let normalized = normalize_path_text(value);
     if !normalized.contains('/') && !normalized.contains('\\') {
         return find_on_path(&normalized)

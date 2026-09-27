@@ -1,21 +1,14 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::Serialize;
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
-use transcription_core::{find_on_path, read_dotenv};
+use transcription_core::{
+    WhisperModelCandidate, list_whisper_models as scan_whisper_models, verify_runtime,
+};
 
 use crate::{ollama, state::AppState};
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WhisperModel {
-    name: String,
-    path: String,
-    size_mb: u64,
-    active: bool,
-}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,12 +17,18 @@ pub struct PipelineStatus {
     whisper_cli_ok: bool,
     active_model_path: String,
     active_model_ok: bool,
+    ytdlp_path: String,
+    ytdlp_ok: bool,
     ffmpeg_path: String,
     ffmpeg_ok: bool,
+    diarization_python_path: String,
     diarization_python_ok: bool,
     diarization_hf_token_ok: bool,
     ollama_ok: bool,
     ollama_url: String,
+    hardware_label: String,
+    hardware_detail: String,
+    recommendations: Vec<String>,
 }
 
 #[tauri::command]
@@ -75,158 +74,75 @@ pub async fn save_text_file(
 }
 
 #[tauri::command]
-pub async fn list_whisper_models(state: State<'_, AppState>) -> Result<Vec<WhisperModel>, String> {
-    let root = &state.project_root;
-    let env = read_dotenv(&root.join(".env")).unwrap_or_default();
-
-    let active_path = env
-        .get("WHISPER_MODEL")
-        .map(PathBuf::from)
-        .map(|p| if p.is_absolute() { p } else { root.join(&p) });
-
-    let scan_dirs = [
-        root.join("models").join("whisper"),
-        root.join("whisper.cpp").join("models"),
-    ];
-
-    let mut models: Vec<WhisperModel> = Vec::new();
-    for dir in &scan_dirs {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("bin") {
-                continue;
-            }
-            let size_mb = path.metadata().map(|m| m.len() / 1_048_576).unwrap_or(0);
-            let name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
-            let rel = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .into_owned();
-            let active = active_path.as_deref().is_some_and(|a| a == path);
-            models.push(WhisperModel {
-                name,
-                path: rel,
-                size_mb,
-                active,
-            });
-        }
-    }
-
-    models.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(models)
+pub async fn list_whisper_models(
+    state: State<'_, AppState>,
+) -> Result<Vec<WhisperModelCandidate>, String> {
+    scan_whisper_models(&state.project_root).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub async fn get_pipeline_status(state: State<'_, AppState>) -> Result<PipelineStatus, String> {
-    let root = &state.project_root;
-    let env = read_dotenv(&root.join(".env")).unwrap_or_default();
-
-    let whisper_cli_candidates = [
-        "whisper.cpp-vulkan/build-linux-hip-clang/bin/whisper-cli",
-        "whisper.cpp-vulkan/build-linux-vulkan/bin/whisper-cli",
-        "whisper.cpp-vulkan/build-linux-cpu/bin/whisper-cli",
-        "whisper.cpp-vulkan/build/bin/Release/whisper-cli.exe",
-        "whisper.cpp/whisper-cli.exe",
-    ];
-
-    let whisper_cli_path = env
-        .get("WHISPER_CLI")
-        .map(|s| {
-            let p = PathBuf::from(s);
-            if p.is_absolute() { p } else { root.join(p) }
-        })
-        .or_else(|| {
-            whisper_cli_candidates
-                .iter()
-                .map(|c| root.join(c))
-                .find(|p| p.exists())
-        })
-        .unwrap_or_else(|| root.join(whisper_cli_candidates[0]));
-
-    let whisper_cli_ok = whisper_cli_path.exists();
-
-    let model_path = env
-        .get("WHISPER_MODEL")
-        .map(|s| {
-            let p = PathBuf::from(s);
-            if p.is_absolute() { p } else { root.join(p) }
-        })
-        .or_else(|| {
-            [
-                "models/whisper/ggml-large-v3-turbo.bin",
-                "whisper.cpp/models/ggml-large-v3-turbo.bin",
-            ]
-            .iter()
-            .map(|c| root.join(c))
-            .find(|p| p.exists())
-        })
-        .unwrap_or_else(|| root.join("models/whisper/ggml-large-v3-turbo.bin"));
-
-    let active_model_ok = model_path.exists();
-
-    let ffmpeg_value = env
-        .get("FFMPEG_PATH")
-        .cloned()
-        .unwrap_or_else(|| "ffmpeg".to_owned());
-    let (ffmpeg_path, ffmpeg_ok) = if ffmpeg_value.contains('/') || ffmpeg_value.contains('\\') {
-        let p = if Path::new(&ffmpeg_value).is_absolute() {
-            PathBuf::from(&ffmpeg_value)
-        } else {
-            root.join(&ffmpeg_value)
-        };
-        let ok = p.exists();
-        (p.to_string_lossy().into_owned(), ok)
-    } else {
-        let found = find_on_path(&ffmpeg_value);
-        let ok = found.is_some();
-        let display = found
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or(ffmpeg_value);
-        (display, ok)
-    };
-
-    let python_candidates = [".venv/bin/python", ".venv/bin/python3", "venv/bin/python"];
-    let diarization_python_ok = env
-        .get("PYTHON_PATH")
-        .map(PathBuf::from)
-        .or_else(|| {
-            python_candidates
-                .iter()
-                .map(|c| root.join(c))
-                .find(|p| p.exists())
-        })
-        .is_some_and(|p| p.exists());
-
-    let diarization_hf_token_ok = env.get("HF_TOKEN").is_some_and(|v| !v.is_empty());
-
-    let ollama_url = state.ollama_base_url.clone();
+pub async fn get_pipeline_status(
+    state: State<'_, AppState>,
+    ollama_base_url: Option<String>,
+) -> Result<PipelineStatus, String> {
+    let report = verify_runtime(&state.project_root).map_err(|e| e.to_string())?;
+    let ollama_url =
+        ollama::resolve_local_base_url(ollama_base_url.as_deref(), &state.ollama_base_url)?;
     let ollama_ok = ollama::list_models(&ollama_url).await.is_ok();
+    let check = |label: &str| {
+        report
+            .checks
+            .iter()
+            .find(|check| check.label == label)
+            .cloned()
+    };
+    let whisper_cli = check("whisper-cli").ok_or("missing whisper-cli status")?;
+    let active_model = check("whisper-model").ok_or("missing whisper-model status")?;
+    let ffmpeg = check("ffmpeg").ok_or("missing ffmpeg status")?;
+    let ytdlp = check("yt-dlp").ok_or("missing yt-dlp status")?;
+    let python = check("python").ok_or("missing python status")?;
+    let hf_token = check("HF_TOKEN").ok_or("missing HF_TOKEN status")?;
+
+    let mut recommendations = report.recommendations.clone();
+    if !ollama_ok {
+        recommendations
+            .push("Start Ollama or update OLLAMA_BASE_URL before generating summaries.".to_owned());
+    }
 
     Ok(PipelineStatus {
-        whisper_cli_path: whisper_cli_path.to_string_lossy().into_owned(),
-        whisper_cli_ok,
-        active_model_path: model_path.to_string_lossy().into_owned(),
-        active_model_ok,
-        ffmpeg_path,
-        ffmpeg_ok,
-        diarization_python_ok,
-        diarization_hf_token_ok,
+        whisper_cli_path: whisper_cli.detail,
+        whisper_cli_ok: whisper_cli.ok,
+        active_model_path: active_model.detail,
+        active_model_ok: active_model.ok,
+        ytdlp_path: ytdlp.detail,
+        ytdlp_ok: ytdlp.ok,
+        ffmpeg_path: ffmpeg.detail,
+        ffmpeg_ok: ffmpeg.ok,
+        diarization_python_path: python.detail,
+        diarization_python_ok: python.ok,
+        diarization_hf_token_ok: hf_token.ok,
         ollama_ok,
         ollama_url,
+        hardware_label: format!(
+            "{} / {} - {} ({})",
+            report.hardware.os,
+            report.hardware.arch,
+            report.hardware.gpu_name,
+            report.hardware.gpu_backend
+        ),
+        hardware_detail: report.hardware.detail,
+        recommendations,
     })
 }
 
 #[tauri::command]
-pub async fn list_ollama_models(state: State<'_, AppState>) -> Result<Vec<String>, String> {
-    ollama::list_models(&state.ollama_base_url).await
+pub async fn list_ollama_models(
+    state: State<'_, AppState>,
+    ollama_base_url: Option<String>,
+) -> Result<Vec<String>, String> {
+    let base_url =
+        ollama::resolve_local_base_url(ollama_base_url.as_deref(), &state.ollama_base_url)?;
+    ollama::list_models(&base_url).await
 }
 
 #[derive(Serialize)]

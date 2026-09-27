@@ -12,6 +12,7 @@ const defaults = {
   theme: "system" as const,
   defaultWhisperModel: null,
   defaultOllamaModel: null,
+  ollamaBaseUrl: "",
   diarizationModel: "pyannote/speaker-diarization-3.1",
   sidebarWidth: 224,
 };
@@ -28,6 +29,7 @@ describe("default values", () => {
     expect(s.theme).toBe("system");
     expect(s.defaultWhisperModel).toBeNull();
     expect(s.defaultOllamaModel).toBeNull();
+    expect(s.ollamaBaseUrl).toBe("");
     expect(s.diarizationModel).toBe("pyannote/speaker-diarization-3.1");
     expect(s.sidebarWidth).toBe(224);
   });
@@ -98,6 +100,13 @@ describe("setDiarizationModel", () => {
   it("updates the diarization model string", () => {
     useSettingsStore.getState().setDiarizationModel("custom/model-v2");
     expect(useSettingsStore.getState().diarizationModel).toBe("custom/model-v2");
+  });
+});
+
+describe("setOllamaBaseUrl", () => {
+  it("updates the local Ollama endpoint", () => {
+    useSettingsStore.getState().setOllamaBaseUrl("http://127.0.0.1:11434");
+    expect(useSettingsStore.getState().ollamaBaseUrl).toBe("http://127.0.0.1:11434");
   });
 });
 

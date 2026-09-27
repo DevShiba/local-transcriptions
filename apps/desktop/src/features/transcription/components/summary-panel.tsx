@@ -16,6 +16,7 @@ import { DEFAULT_OLLAMA_MODEL, SUMMARY_LANGUAGES } from "@/lib/constants";
 import { displayName, type JobMetadata, type Summary } from "@/lib/types";
 import { cn, tauriError } from "@/lib/utils";
 import { useJobsStore } from "@/store/jobs";
+import { useSettingsStore } from "@/store/settings";
 import {
   deleteSummary,
   exportSummary,
@@ -48,6 +49,8 @@ export function SummaryPanel({ job }: SummaryPanelProps) {
   // Streaming state
   const [streamingId, setStreamingId] = useState<string | null>(null);
   const [streamingContent, setStreamingContent] = useState("");
+  const ollamaBaseUrl = useSettingsStore((s) => s.ollamaBaseUrl);
+  const defaultOllamaModel = useSettingsStore((s) => s.defaultOllamaModel);
 
   const promptAutoFocusRef = useCallback((node: HTMLTextAreaElement | null) => {
     if (node) node.focus();
@@ -66,10 +69,19 @@ export function SummaryPanel({ job }: SummaryPanelProps) {
   }, [job.id]);
 
   useEffect(() => {
-    listOllamaModels()
-      .then(setAvailableModels)
+    listOllamaModels(ollamaBaseUrl)
+      .then((models) => {
+        setAvailableModels(models);
+        if (models.length > 0) {
+          setModel(
+            defaultOllamaModel && models.includes(defaultOllamaModel)
+              ? defaultOllamaModel
+              : models[0]
+          );
+        }
+      })
       .catch(() => {});
-  }, []);
+  }, [ollamaBaseUrl, defaultOllamaModel]);
 
   // Listen for streaming tokens from the backend.
   useEffect(() => {
@@ -120,6 +132,7 @@ export function SummaryPanel({ job }: SummaryPanelProps) {
         prompt: prompt.trim(),
         language,
         model,
+        ollamaBaseUrl,
       });
       setSummaries((prev) => [s, ...prev]);
       setPrompt("");

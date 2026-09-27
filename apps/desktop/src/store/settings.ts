@@ -10,6 +10,7 @@ export interface PersistedSettings {
   theme: Theme;
   defaultWhisperModel: string | null;
   defaultOllamaModel: string | null;
+  ollamaBaseUrl: string;
   diarizationModel: string;
   sidebarWidth: number;
 }
@@ -21,6 +22,7 @@ interface SettingsState extends PersistedSettings {
   setTheme: (theme: Theme) => void;
   setDefaultWhisperModel: (path: string | null) => void;
   setDefaultOllamaModel: (model: string | null) => void;
+  setOllamaBaseUrl: (url: string) => void;
   setDiarizationModel: (model: string) => void;
   setSidebarWidth: (width: number) => void;
 }
@@ -31,6 +33,7 @@ const defaults: PersistedSettings = {
   theme: "system",
   defaultWhisperModel: null,
   defaultOllamaModel: null,
+  ollamaBaseUrl: "",
   diarizationModel: "pyannote/speaker-diarization-3.1",
   sidebarWidth: 224,
 };
@@ -57,6 +60,10 @@ export const useSettingsStore = create<SettingsState>()((set) => ({
   setDefaultOllamaModel: (defaultOllamaModel) => {
     set({ defaultOllamaModel });
     void persistSetting("defaultOllamaModel", defaultOllamaModel);
+  },
+  setOllamaBaseUrl: (ollamaBaseUrl) => {
+    set({ ollamaBaseUrl });
+    void persistSetting("ollamaBaseUrl", ollamaBaseUrl);
   },
   setDiarizationModel: (diarizationModel) => {
     set({ diarizationModel });

@@ -230,6 +230,7 @@ pub async fn translate_transcript(
     job_id: String,
     target_language: String,
     model: String,
+    ollama_base_url: Option<String>,
 ) -> Result<TranslationResult, String> {
     validate_id(&job_id)?;
     if target_language.trim().is_empty() || model.trim().is_empty() {
@@ -284,7 +285,9 @@ pub async fn translate_transcript(
 
     let user_msg = format!("Translate each line to {target_language}:\n\n{numbered_input}");
 
-    let response = ollama::call_ollama(&state.ollama_base_url, &model, system, &user_msg).await?;
+    let base_url =
+        ollama::resolve_local_base_url(ollama_base_url.as_deref(), &state.ollama_base_url)?;
+    let response = ollama::call_ollama(&base_url, &model, system, &user_msg).await?;
 
     let translations = parse_numbered_translations(&response, segment_count);
 

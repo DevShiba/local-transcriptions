@@ -21,6 +21,7 @@ pub async fn generate_summary(
     prompt: String,
     language: String,
     model: String,
+    ollama_base_url: Option<String>,
 ) -> Result<Summary, String> {
     if job_ids.is_empty() {
         return Err("no jobs provided".to_string());
@@ -95,11 +96,14 @@ pub async fn generate_summary(
     let summaries_dir = state.output_dir.join(primary_job_id).join("summaries");
     std::fs::create_dir_all(&summaries_dir).map_err(|e| e.to_string())?;
 
+    let base_url =
+        ollama::resolve_local_base_url(ollama_base_url.as_deref(), &state.ollama_base_url)?;
+
     let content = ollama::call_ollama_streaming(
         &app,
         "summary:token",
         &id,
-        &state.ollama_base_url,
+        &base_url,
         &model,
         system,
         &user_msg,

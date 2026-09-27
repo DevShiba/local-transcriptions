@@ -1,8 +1,8 @@
-use std::fs;
+use std::{fs, os::unix::fs::PermissionsExt};
 
 use tempfile::tempdir;
 use transcription_core::{
-    ConfigOverrides, PipelineConfig, PipelineError, transcribe, verify_runtime,
+    ConfigOverrides, PipelineConfig, PipelineError, list_whisper_models, transcribe, verify_runtime,
 };
 
 fn build_config(dir: &tempfile::TempDir, overrides: ConfigOverrides) -> PipelineConfig {
@@ -138,4 +138,45 @@ fn verify_runtime_reports_missing_when_paths_do_not_exist() {
     assert!(!model.ok, "whisper-model should be reported missing");
     assert!(!ffmpeg.ok, "ffmpeg should be reported missing");
     assert!(!report.is_ok());
+}
+
+#[test]
+fn verify_runtime_resolves_relative_ytdlp_path_from_project_root() {
+    let dir = tempdir().unwrap();
+    let ytdlp = dir.path().join(".venv/bin/yt-dlp");
+    fs::create_dir_all(ytdlp.parent().unwrap()).unwrap();
+    fs::write(&ytdlp, b"#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&ytdlp, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(dir.path().join(".env"), "YTDLP_PATH=.venv/bin/yt-dlp\n").unwrap();
+
+    let report = verify_runtime(dir.path()).unwrap();
+    let check = report
+        .checks
+        .iter()
+        .find(|check| check.label == "yt-dlp")
+        .unwrap();
+
+    assert!(check.ok, "yt-dlp should be found from the project root");
+    assert_eq!(check.detail, ytdlp.to_string_lossy());
+}
+
+#[test]
+fn list_whisper_models_filters_test_fixtures() {
+    let dir = tempdir().unwrap();
+    let real_dir = dir.path().join("models/whisper");
+    let upstream_dir = dir.path().join("whisper.cpp-vulkan/models");
+    fs::create_dir_all(&real_dir).unwrap();
+    fs::create_dir_all(&upstream_dir).unwrap();
+    fs::write(real_dir.join("ggml-base.bin"), b"model").unwrap();
+    fs::write(upstream_dir.join("for-tests-ggml-base.bin"), b"fixture").unwrap();
+    fs::write(
+        upstream_dir.join("for-tests-silero-v6.2.0-ggml.bin"),
+        b"fixture",
+    )
+    .unwrap();
+
+    let models = list_whisper_models(dir.path()).unwrap();
+
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].name, "ggml-base.bin");
 }

@@ -52,6 +52,7 @@ export function useTranslation(job: JobMetadata): UseTranslationResult {
 
   const setJobTranslation = useJobsStore((s) => s.setJobTranslation);
   const defaultOllamaModel = useSettingsStore((s) => s.defaultOllamaModel);
+  const ollamaBaseUrl = useSettingsStore((s) => s.ollamaBaseUrl);
 
   // Reset all translation state when the job changes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: job.id is the trigger; body only calls stable setters
@@ -80,7 +81,7 @@ export function useTranslation(job: JobMetadata): UseTranslationResult {
   // Lazy-load Ollama models the first time the picker opens.
   useEffect(() => {
     if (!isPickerOpen || ollamaModels !== null) return;
-    listOllamaModels()
+    listOllamaModels(ollamaBaseUrl)
       .then((models) => {
         setOllamaModels(models);
         if (!selectedModel && models.length > 0) {
@@ -92,7 +93,12 @@ export function useTranslation(job: JobMetadata): UseTranslationResult {
         }
       })
       .catch(() => setOllamaModels([]));
-  }, [isPickerOpen, ollamaModels, selectedModel, defaultOllamaModel]);
+  }, [isPickerOpen, ollamaModels, selectedModel, defaultOllamaModel, ollamaBaseUrl]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: endpoint changes intentionally invalidate cached model list
+  useEffect(() => {
+    setOllamaModels(null);
+  }, [ollamaBaseUrl]);
 
   async function translate() {
     if (!selectedModel) return;
@@ -113,6 +119,7 @@ export function useTranslation(job: JobMetadata): UseTranslationResult {
         jobId: job.id,
         targetLanguage: lang,
         model: selectedModel,
+        ollamaBaseUrl,
       });
       const translated = await readTranscript(result.path);
       setTranslationCache((prev) => ({ ...prev, [lang]: translated }));

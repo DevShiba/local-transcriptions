@@ -1,6 +1,7 @@
-import { CheckCircle2, Monitor, Moon, Sun, XCircle } from "lucide-react";
+import { CheckCircle2, Monitor, Moon, RefreshCw, Sun, XCircle } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -42,37 +43,49 @@ export function SettingsView() {
     theme,
     defaultWhisperModel,
     defaultOllamaModel,
+    ollamaBaseUrl,
     diarizationModel,
     setCopyFormat,
     setCopyTimestamps,
     setTheme,
     setDefaultWhisperModel,
     setDefaultOllamaModel,
+    setOllamaBaseUrl,
     setDiarizationModel,
   } = useSettingsStore();
 
   const [pipelineStatus, setPipelineStatus] = useState<PipelineStatus | null>(null);
   const [whisperModels, setWhisperModels] = useState<WhisperModel[]>([]);
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+  const [runtimeLoading, setRuntimeLoading] = useState(false);
+
+  const rescanRuntime = () => {
+    const endpointOverride = ollamaBaseUrl.trim() || undefined;
+    setRuntimeLoading(true);
+    void Promise.all([
+      getPipelineStatus(endpointOverride)
+        .then(setPipelineStatus)
+        .catch(() => {}),
+      listWhisperModels()
+        .then((models) => {
+          setWhisperModels(models);
+          // Auto-select if nothing saved yet: prefer .env-active, else first found.
+          if (!defaultWhisperModel && models.length > 0) {
+            const preferred =
+              models.find((m) => m.active) ?? models.find((m) => m.recommended) ?? models[0];
+            setDefaultWhisperModel(preferred.path);
+          }
+        })
+        .catch(() => {}),
+      listOllamaModels(endpointOverride)
+        .then(setOllamaModels)
+        .catch(() => {}),
+    ]).finally(() => setRuntimeLoading(false));
+  };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: intentional mount-only effect; auto-select runs once on startup
   useEffect(() => {
-    getPipelineStatus()
-      .then(setPipelineStatus)
-      .catch(() => {});
-    listWhisperModels()
-      .then((models) => {
-        setWhisperModels(models);
-        // Auto-select if nothing saved yet: prefer .env-active, else first found.
-        if (!defaultWhisperModel && models.length > 0) {
-          const preferred = models.find((m) => m.active) ?? models[0];
-          setDefaultWhisperModel(preferred.path);
-        }
-      })
-      .catch(() => {});
-    listOllamaModels()
-      .then(setOllamaModels)
-      .catch(() => {});
+    rescanRuntime();
   }, []);
 
   return (
@@ -99,12 +112,54 @@ export function SettingsView() {
 
           {/* Models */}
           <div className="space-y-4">
-            <div>
-              <h2 className="text-sm font-medium">Models</h2>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-sm font-medium">Models</h2>
+                <p className="text-xs text-muted-foreground">
+                  Default model for each pipeline step. Can be overridden per job.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={rescanRuntime}
+                disabled={runtimeLoading}
+              >
+                <RefreshCw className={cn("h-3.5 w-3.5", runtimeLoading && "animate-spin")} />
+                Rescan
+              </Button>
+            </div>
+            <Separator />
+
+            {/* Local endpoint */}
+            <div className="space-y-2">
+              <Label className="text-sm">Local endpoint</Label>
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  value={ollamaBaseUrl}
+                  onChange={(e) => setOllamaBaseUrl(e.target.value)}
+                  onBlur={rescanRuntime}
+                  placeholder="Use OLLAMA_BASE_URL from .env"
+                  className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-3 font-mono text-xs outline-none ring-offset-background focus:ring-2 focus:ring-ring focus:ring-offset-2"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={rescanRuntime}
+                  disabled={runtimeLoading}
+                >
+                  Probe
+                </Button>
+              </div>
               <p className="text-xs text-muted-foreground">
-                Default model for each pipeline step. Can be overridden per job.
+                Leave blank to use the .env value. Local Ollama only; public cloud API endpoints are
+                intentionally unsupported.
               </p>
             </div>
+
             <Separator />
 
             {/* Transcription model */}
@@ -125,6 +180,9 @@ export function SettingsView() {
                         <span className="ml-2 text-[10px] text-muted-foreground">
                           {m.sizeMb} MB
                         </span>
+                        {m.recommended && (
+                          <span className="ml-2 text-[10px] text-primary">recommended</span>
+                        )}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -184,11 +242,16 @@ export function SettingsView() {
               <div>
                 <h2 className="text-sm font-medium">Pipeline status</h2>
                 <p className="text-xs text-muted-foreground">
-                  Tools detected from your .env configuration.
+                  Tools and hardware detected from your local setup.
                 </p>
               </div>
               <Separator />
               <div className="space-y-2.5">
+                <StatusRow
+                  ok
+                  label="Hardware"
+                  detail={`${pipelineStatus.hardwareLabel} - ${pipelineStatus.hardwareDetail}`}
+                />
                 <StatusRow
                   ok={pipelineStatus.whisperCliOk}
                   label="Whisper CLI"
@@ -202,12 +265,17 @@ export function SettingsView() {
                 <StatusRow
                   ok={pipelineStatus.ffmpegOk}
                   label="FFmpeg"
-                  detail={pipelineStatus.ffmpegOk ? pipelineStatus.ffmpegPath : "not found on PATH"}
+                  detail={pipelineStatus.ffmpegPath}
+                />
+                <StatusRow
+                  ok={pipelineStatus.ytdlpOk}
+                  label="yt-dlp"
+                  detail={pipelineStatus.ytdlpPath}
                 />
                 <StatusRow
                   ok={pipelineStatus.diarizationPythonOk}
                   label="Diarization — Python"
-                  detail={pipelineStatus.diarizationPythonOk ? "venv found" : "venv not found"}
+                  detail={pipelineStatus.diarizationPythonPath}
                 />
                 <StatusRow
                   ok={pipelineStatus.diarizationHfTokenOk}
@@ -228,6 +296,18 @@ export function SettingsView() {
                   }
                 />
               </div>
+              {pipelineStatus.recommendations.length > 0 && (
+                <div className="space-y-2 rounded-md border bg-muted/30 px-3 py-2.5">
+                  <p className="text-xs font-medium">Next steps</p>
+                  <div className="space-y-1">
+                    {pipelineStatus.recommendations.map((item) => (
+                      <p key={item} className="text-[11px] leading-relaxed text-muted-foreground">
+                        {item}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

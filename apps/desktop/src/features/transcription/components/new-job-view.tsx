@@ -111,6 +111,7 @@ export function NewJobView() {
           const preferred =
             models.find((m) => m.path === defaultWhisperModel) ??
             models.find((m) => m.active) ??
+            models.find((m) => m.recommended) ??
             models[0];
           setWhisperModel(preferred.path);
         }
@@ -375,6 +376,9 @@ export function NewJobView() {
                         <span className="ml-2 text-[10px] text-muted-foreground">
                           {m.sizeMb} MB
                         </span>
+                        {m.recommended && (
+                          <span className="ml-2 text-[10px] text-primary">recommended</span>
+                        )}
                       </SelectItem>
                     ))}
                   </SelectContent>

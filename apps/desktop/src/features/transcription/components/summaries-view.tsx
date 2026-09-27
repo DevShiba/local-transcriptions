@@ -48,7 +48,7 @@ export function SummariesView() {
 
   const [prompt, setPrompt] = useState("");
   const [language, setLanguage] = useState("English");
-  const { defaultOllamaModel } = useSettingsStore();
+  const { defaultOllamaModel, ollamaBaseUrl } = useSettingsStore();
   const [model, setModel] = useState(defaultOllamaModel ?? DEFAULT_OLLAMA_MODEL);
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [selectedJobIds, setSelectedJobIds] = useState<string[]>([]);
@@ -117,10 +117,10 @@ export function SummariesView() {
   }, []);
 
   useEffect(() => {
-    listOllamaModels()
+    listOllamaModels(ollamaBaseUrl)
       .then(setAvailableModels)
       .catch(() => {});
-  }, []);
+  }, [ollamaBaseUrl]);
 
   useEffect(() => {
     if (!showForm) setPickerSearch("");
@@ -175,6 +175,7 @@ export function SummariesView() {
         prompt: prompt.trim(),
         language,
         model,
+        ollamaBaseUrl,
       });
       setSummaries((prev) => [s, ...prev]);
       setPrompt("");

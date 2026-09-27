@@ -6,6 +6,7 @@ export interface WhisperModel {
   path: string;
   sizeMb: number;
   active: boolean;
+  recommended: boolean;
 }
 
 export interface PipelineStatus {
@@ -13,12 +14,18 @@ export interface PipelineStatus {
   whisperCliOk: boolean;
   activeModelPath: string;
   activeModelOk: boolean;
+  ytdlpPath: string;
+  ytdlpOk: boolean;
   ffmpegPath: string;
   ffmpegOk: boolean;
+  diarizationPythonPath: string;
   diarizationPythonOk: boolean;
   diarizationHfTokenOk: boolean;
   ollamaOk: boolean;
   ollamaUrl: string;
+  hardwareLabel: string;
+  hardwareDetail: string;
+  recommendations: string[];
 }
 
 export async function pickAudioFile(): Promise<string | null> {
@@ -55,8 +62,8 @@ export async function listWhisperModels(): Promise<WhisperModel[]> {
   return invoke<WhisperModel[]>("list_whisper_models");
 }
 
-export async function getPipelineStatus(): Promise<PipelineStatus> {
-  return invoke<PipelineStatus>("get_pipeline_status");
+export async function getPipelineStatus(ollamaBaseUrl?: string): Promise<PipelineStatus> {
+  return invoke<PipelineStatus>("get_pipeline_status", { ollamaBaseUrl: ollamaBaseUrl ?? null });
 }
 
 export async function readTranscript(path: string): Promise<TranscriptData> {
@@ -109,8 +116,8 @@ export async function updateJobTitle(jobId: string, title: string | null): Promi
   return invoke("update_job_title", { jobId, title });
 }
 
-export async function listOllamaModels(): Promise<string[]> {
-  return invoke<string[]>("list_ollama_models");
+export async function listOllamaModels(ollamaBaseUrl?: string): Promise<string[]> {
+  return invoke<string[]>("list_ollama_models", { ollamaBaseUrl: ollamaBaseUrl ?? null });
 }
 
 export async function generateSummary(params: {
@@ -120,6 +127,7 @@ export async function generateSummary(params: {
   prompt: string;
   language: string;
   model: string;
+  ollamaBaseUrl?: string | null;
 }): Promise<Summary> {
   return invoke<Summary>("generate_summary", {
     id: params.id,
@@ -128,6 +136,7 @@ export async function generateSummary(params: {
     prompt: params.prompt,
     language: params.language,
     model: params.model,
+    ollamaBaseUrl: params.ollamaBaseUrl ?? null,
   });
 }
 
@@ -152,10 +161,12 @@ export async function translateTranscript(params: {
   jobId: string;
   targetLanguage: string;
   model: string;
+  ollamaBaseUrl?: string | null;
 }): Promise<TranslationResult> {
   return invoke<TranslationResult>("translate_transcript", {
     jobId: params.jobId,
     targetLanguage: params.targetLanguage,
     model: params.model,
+    ollamaBaseUrl: params.ollamaBaseUrl ?? null,
   });
 }

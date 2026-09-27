@@ -7,6 +7,71 @@ struct StreamToken {
     token: String,
 }
 
+pub fn resolve_local_base_url(input: Option<&str>, fallback: &str) -> Result<String, String> {
+    let raw = input
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(fallback)
+        .trim_end_matches('/')
+        .to_owned();
+
+    if !is_local_model_endpoint(&raw) {
+        return Err(
+            "Only local model endpoints are supported. Use localhost, loopback, LAN, or VPN hosts."
+                .to_owned(),
+        );
+    }
+
+    Ok(raw)
+}
+
+fn is_local_model_endpoint(base_url: &str) -> bool {
+    let Some(rest) = base_url
+        .strip_prefix("http://")
+        .or_else(|| base_url.strip_prefix("https://"))
+    else {
+        return false;
+    };
+
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = authority
+        .rsplit_once('@')
+        .map(|(_, host)| host)
+        .unwrap_or(authority)
+        .trim();
+
+    let host = if let Some(stripped) = host.strip_prefix('[') {
+        stripped.split(']').next().unwrap_or("")
+    } else {
+        host.split(':').next().unwrap_or("")
+    }
+    .to_ascii_lowercase();
+
+    if host.is_empty() {
+        return false;
+    }
+
+    if matches!(
+        host.as_str(),
+        "localhost" | "0.0.0.0" | "::1" | "host.docker.internal"
+    ) || host.starts_with("127.")
+        || host.ends_with(".local")
+        || host.ends_with(".lan")
+        || host.ends_with(".internal")
+    {
+        return true;
+    }
+
+    let octets: Vec<u8> = host
+        .split('.')
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    matches!(
+        octets.as_slice(),
+        [10, _, _, _] | [192, 168, _, _] | [172, 16..=31, _, _] | [100, 64..=127, _, _]
+    )
+}
+
 /// Streams the Ollama response, emitting `{event_name}` events per chunk.
 /// Returns the full assembled content.
 pub async fn call_ollama_streaming(
@@ -266,7 +331,7 @@ fn parse_ndjson_chunks(ndjson: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_ndjson_chunks;
+    use super::{parse_ndjson_chunks, resolve_local_base_url};
 
     #[test]
     fn empty_input_returns_empty_string() {
@@ -326,5 +391,20 @@ mod tests {
     fn chunk_without_message_field_contributes_nothing() {
         let ndjson = r#"{"done":true}"#;
         assert_eq!(parse_ndjson_chunks(ndjson), "");
+    }
+
+    #[test]
+    fn local_endpoint_validation_rejects_public_cloud_hosts() {
+        assert!(resolve_local_base_url(Some("https://api.deepseek.com/v1"), "").is_err());
+    }
+
+    #[test]
+    fn local_endpoint_validation_accepts_loopback_and_private_hosts() {
+        assert_eq!(
+            resolve_local_base_url(Some("http://localhost:11434"), "").unwrap(),
+            "http://localhost:11434"
+        );
+        assert!(resolve_local_base_url(Some("http://192.168.1.20:11434"), "").is_ok());
+        assert!(resolve_local_base_url(Some("http://host.docker.internal:11434"), "").is_ok());
     }
 }

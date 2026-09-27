@@ -157,9 +157,51 @@ fn verify_command() -> anyhow::Result<()> {
     let project_root = std::env::current_dir().context("failed to read current directory")?;
     let report = verify_runtime(&project_root)?;
 
+    println!(
+        "hardware: {} / {} - {} ({})",
+        report.hardware.os,
+        report.hardware.arch,
+        report.hardware.gpu_name,
+        report.hardware.gpu_backend
+    );
+    println!("hardware detail: {}", report.hardware.detail);
+    println!();
+
     for check in &report.checks {
-        let status = if check.ok { "ok" } else { "missing" };
+        let status = if check.ok {
+            "ok"
+        } else if check.required {
+            "missing"
+        } else {
+            "optional-missing"
+        };
         println!("{}: {} - {}", check.label, status, check.detail);
+    }
+
+    if !report.whisper_models.is_empty() {
+        println!();
+        println!("whisper models:");
+        for model in &report.whisper_models {
+            let marker = if model.active {
+                "active"
+            } else if model.recommended {
+                "recommended"
+            } else {
+                "available"
+            };
+            println!(
+                "- {} ({} MB, {}) - {}",
+                model.name, model.size_mb, marker, model.path
+            );
+        }
+    }
+
+    if !report.recommendations.is_empty() {
+        println!();
+        println!("next steps:");
+        for recommendation in &report.recommendations {
+            println!("- {recommendation}");
+        }
     }
 
     if report.is_ok() {
