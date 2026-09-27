@@ -225,7 +225,8 @@ pnpm tauri build
 
 ## Running the CLI
 
-Verify environment (checks ffmpeg, whisper-cli, model, and HF_TOKEN; `rocminfo` shows "missing" on non-AMD machines — that is expected):
+Verify environment. This checks required transcription tools, optional URL/diarization
+tools, detected hardware, and local Whisper models:
 
 ```bash
 cargo run -p transcription-cli -- verify
@@ -267,7 +268,11 @@ output/speakers.txt
 output/speaker-transcript.txt
 ```
 
----
+## Security
+
+This project is local-first and supports local/private model endpoints only. See
+[SECURITY.md](SECURITY.md) before changing endpoint validation, subprocess
+execution, file serving, export, or deletion behavior.
 
 ## Development
 
