@@ -2,6 +2,7 @@ mod audio_server;
 mod commands;
 mod jobs;
 mod ollama;
+mod secrets;
 mod state;
 mod summary;
 
@@ -74,6 +75,8 @@ pub fn run() {
             commands::system::get_pipeline_status,
             commands::system::list_ollama_models,
             commands::system::get_audio_server_config,
+            commands::system::save_hf_token,
+            commands::system::remove_hf_token,
             commands::jobs::load_jobs,
             commands::jobs::update_job_tags,
             commands::jobs::update_job_title,

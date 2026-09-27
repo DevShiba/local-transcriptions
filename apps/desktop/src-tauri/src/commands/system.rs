@@ -8,7 +8,7 @@ use transcription_core::{
     WhisperModelCandidate, list_whisper_models as scan_whisper_models, verify_runtime,
 };
 
-use crate::{ollama, state::AppState};
+use crate::{ollama, secrets, state::AppState};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,12 +23,45 @@ pub struct PipelineStatus {
     ffmpeg_ok: bool,
     diarization_python_path: String,
     diarization_python_ok: bool,
-    diarization_hf_token_ok: bool,
+    hf_token: HfTokenStatus,
     ollama_ok: bool,
     ollama_url: String,
     hardware_label: String,
     hardware_detail: String,
     recommendations: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HfTokenStatus {
+    ok: bool,
+    detail: String,
+    /// True when the token is stored by the app itself, so the UI offers to remove it.
+    saved_in_app: bool,
+    store_name: &'static str,
+}
+
+impl HfTokenStatus {
+    /// The app-stored token wins (it is what diarization jobs receive); `HF_TOKEN` from the
+    /// environment or `.env` is the fallback the diarization script reads on its own.
+    fn resolve(env_token_set: bool) -> Self {
+        let (ok, detail, saved_in_app) = match secrets::read_hf_token() {
+            Ok(Some(_)) => (true, format!("Saved in {}", secrets::STORE_NAME), true),
+            _ if env_token_set => (
+                true,
+                "Set through HF_TOKEN (environment or .env)".to_owned(),
+                false,
+            ),
+            Ok(None) => (false, "Not set".to_owned(), false),
+            Err(error) => (false, error, false),
+        };
+        Self {
+            ok,
+            detail,
+            saved_in_app,
+            store_name: secrets::STORE_NAME,
+        }
+    }
 }
 
 #[tauri::command]
@@ -101,7 +134,7 @@ pub async fn get_pipeline_status(
     let ffmpeg = check("ffmpeg").ok_or("missing ffmpeg status")?;
     let ytdlp = check("yt-dlp").ok_or("missing yt-dlp status")?;
     let python = check("python").ok_or("missing python status")?;
-    let hf_token = check("HF_TOKEN").ok_or("missing HF_TOKEN status")?;
+    let env_hf_token = check("HF_TOKEN").ok_or("missing HF_TOKEN status")?;
 
     let mut recommendations = report.recommendations.clone();
     if !ollama_ok {
@@ -120,7 +153,7 @@ pub async fn get_pipeline_status(
         ffmpeg_ok: ffmpeg.ok,
         diarization_python_path: python.detail,
         diarization_python_ok: python.ok,
-        diarization_hf_token_ok: hf_token.ok,
+        hf_token: HfTokenStatus::resolve(env_hf_token.ok),
         ollama_ok,
         ollama_url,
         hardware_label: format!(
@@ -143,6 +176,17 @@ pub async fn list_ollama_models(
     let base_url =
         ollama::resolve_local_base_url(ollama_base_url.as_deref(), &state.ollama_base_url)?;
     ollama::list_models(&base_url).await
+}
+
+/// Write-only by design: there is no command that returns the stored token.
+#[tauri::command]
+pub async fn save_hf_token(token: String) -> Result<(), String> {
+    secrets::store_hf_token(&token)
+}
+
+#[tauri::command]
+pub async fn remove_hf_token() -> Result<(), String> {
+    secrets::delete_hf_token()
 }
 
 #[derive(Serialize)]

@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    env, fs,
+    env, fmt, fs,
     path::{Path, PathBuf},
 };
 
@@ -29,6 +29,26 @@ impl AudioQuality {
     }
 }
 
+/// A secret that must never reach logs or error messages: `Debug` prints a placeholder.
+#[derive(Clone, PartialEq)]
+pub struct SecretString(String);
+
+impl SecretString {
+    pub fn new(value: String) -> Self {
+        Self(value)
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for SecretString {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SecretString(<redacted>)")
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ConfigOverrides {
     pub input_path: PathBuf,
@@ -49,6 +69,8 @@ pub struct ConfigOverrides {
     pub audio_quality: AudioQuality,
     pub ytdlp_path: Option<String>,
     pub two_channel: bool,
+    /// Hugging Face token for diarization; wins over `HF_TOKEN` from the environment or `.env`.
+    pub hf_token: Option<SecretString>,
 }
 
 #[derive(Debug, Clone)]
@@ -72,6 +94,7 @@ pub struct PipelineConfig {
     pub audio_quality: AudioQuality,
     pub ytdlp_path: String,
     pub two_channel: bool,
+    pub hf_token: Option<SecretString>,
 }
 
 #[derive(Debug, Clone)]
@@ -172,6 +195,7 @@ impl PipelineConfig {
             audio_quality: overrides.audio_quality,
             ytdlp_path: resolve_executable(project_root, &ytdlp_path),
             two_channel: overrides.two_channel,
+            hf_token: overrides.hf_token,
         })
     }
 }
@@ -387,7 +411,10 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::{ConfigOverrides, PipelineConfig, default_tool, is_bundled_runtime, read_dotenv};
+    use super::{
+        ConfigOverrides, PipelineConfig, SecretString, default_tool, is_bundled_runtime,
+        read_dotenv,
+    };
 
     #[test]
     fn reads_dotenv_without_mutating_process_environment() {
@@ -450,6 +477,17 @@ mod tests {
         assert_eq!(
             config.ytdlp_path,
             bin.join(format!("yt-dlp{suffix}")).to_string_lossy()
+        );
+    }
+
+    #[test]
+    fn secret_string_debug_never_prints_the_value() {
+        let secret = SecretString::new("hf_abcdefghijklmnop".to_owned());
+
+        assert_eq!(format!("{secret:?}"), "SecretString(<redacted>)");
+        assert_eq!(
+            format!("{:?}", Some(secret)),
+            "Some(SecretString(<redacted>))"
         );
     }
 

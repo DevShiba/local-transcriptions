@@ -22,6 +22,7 @@ import {
 } from "@/features/transcription/actions";
 import { cn } from "@/lib/utils";
 import { type CopyFormat, type Theme, useSettingsStore } from "@/store/settings";
+import { HfTokenField } from "./hf-token-field";
 
 const COPY_FORMATS: { value: CopyFormat; label: string; description: string }[] = [
   {
@@ -232,6 +233,8 @@ export function SettingsView() {
                 className="h-9 w-56 rounded-md border border-input bg-background px-3 font-mono text-xs outline-none ring-offset-background focus:ring-2 focus:ring-ring focus:ring-offset-2"
               />
             </div>
+
+            <HfTokenField status={pipelineStatus?.hfToken ?? null} onChanged={rescanRuntime} />
           </div>
 
           <Separator />
@@ -278,13 +281,9 @@ export function SettingsView() {
                   detail={pipelineStatus.diarizationPythonPath}
                 />
                 <StatusRow
-                  ok={pipelineStatus.diarizationHfTokenOk}
+                  ok={pipelineStatus.hfToken.ok}
                   label="Diarization — HF token"
-                  detail={
-                    pipelineStatus.diarizationHfTokenOk
-                      ? "HF_TOKEN set"
-                      : "HF_TOKEN missing in .env"
-                  }
+                  detail={pipelineStatus.hfToken.detail}
                 />
                 <StatusRow
                   ok={pipelineStatus.ollamaOk}

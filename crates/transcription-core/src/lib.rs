@@ -10,7 +10,8 @@ mod time;
 mod verify;
 
 pub use config::{
-    AudioQuality, ConfigOverrides, PipelineConfig, find_on_path, is_bundled_runtime, read_dotenv,
+    AudioQuality, ConfigOverrides, PipelineConfig, SecretString, find_on_path, is_bundled_runtime,
+    read_dotenv,
 };
 pub use diarization::{
     DiarizationConfig, DiarizationProvider, DiarizationResult, SpeakerTurn, diarize,

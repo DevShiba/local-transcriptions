@@ -11,7 +11,7 @@ use transcription_core::{
 
 use crate::{
     jobs::{status_stage_name, validate_id},
-    ollama,
+    ollama, secrets,
     state::AppState,
 };
 
@@ -49,6 +49,16 @@ pub async fn start_transcription(
     let project_root = state.project_root.clone();
     let output_dir = state.output_dir.clone();
     let app_notify = app.clone();
+    // Without an app-stored token the diarization script falls back to HF_TOKEN from the
+    // environment or .env, so a credential store that cannot be read is not fatal here.
+    let hf_token = if diarize {
+        secrets::read_hf_token().unwrap_or_else(|error| {
+            tracing::warn!(%error, "HF token not read from the credential store");
+            None
+        })
+    } else {
+        None
+    };
 
     let result = tauri::async_runtime::spawn_blocking(move || {
         let quality = match audio_quality.as_deref() {
@@ -76,6 +86,7 @@ pub async fn start_transcription(
                 audio_quality: quality,
                 model: model_path.map(PathBuf::from),
                 diarization_model,
+                hf_token,
                 ..Default::default()
             },
         )

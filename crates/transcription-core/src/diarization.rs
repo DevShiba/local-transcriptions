@@ -6,7 +6,11 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{PipelineError, Result, config::make_absolute, process::tool_command};
+use crate::{
+    PipelineError, Result,
+    config::{SecretString, make_absolute},
+    process::tool_command,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiarizationProvider {
@@ -39,6 +43,9 @@ pub struct DiarizationConfig {
     pub python_path: PathBuf,
     pub pyannote_script: PathBuf,
     pub pyannote_model: Option<String>,
+    /// Passed to the script as `HF_TOKEN` in its environment, never as an argument (argv is
+    /// visible to other processes). `None` leaves the script to its own env/`.env` lookup.
+    pub hf_token: Option<SecretString>,
 }
 
 impl DiarizationConfig {
@@ -65,6 +72,7 @@ impl DiarizationConfig {
                 .unwrap_or_else(|| default_python(project_root)),
             pyannote_script: project_root.join("scripts/diarize.py"),
             pyannote_model,
+            hf_token: None,
         })
     }
 }
@@ -122,6 +130,9 @@ fn diarize_with_pyannote(config: &DiarizationConfig) -> Result<DiarizationResult
     cmd.args(&args);
     if let Some(model) = &config.pyannote_model {
         cmd.env("PYANNOTE_MODEL", model);
+    }
+    if let Some(token) = &config.hf_token {
+        cmd.env("HF_TOKEN", token.expose());
     }
     let status = cmd.status().map_err(|source| PipelineError::CommandStart {
         program: config.python_path.to_string_lossy().into_owned(),
@@ -236,6 +247,43 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{DiarizationProvider, parse_speaker_turns};
+
+    #[cfg(unix)]
+    #[test]
+    fn passes_the_token_to_the_script_through_its_environment() {
+        use std::os::unix::fs::PermissionsExt;
+
+        use super::{DiarizationConfig, diarize};
+        use crate::SecretString;
+
+        let dir = tempdir().unwrap();
+        let audio = dir.path().join("audio.wav");
+        fs::write(&audio, b"wav").unwrap();
+        let script = dir.path().join("diarize.py");
+        fs::write(&script, "").unwrap();
+        // Stands in for python: reports the HF_TOKEN it received as the speaker label.
+        let python = dir.path().join("python");
+        fs::write(
+            &python,
+            "#!/bin/sh\nprintf '0.0 1.0 %s\\n' \"$HF_TOKEN\" > \"$4/audio.speakers.txt\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let result = diarize(&DiarizationConfig {
+            audio_path: audio,
+            output_dir: dir.path().to_path_buf(),
+            provider: DiarizationProvider::Pyannote,
+            num_speakers: None,
+            python_path: python,
+            pyannote_script: script,
+            pyannote_model: None,
+            hf_token: Some(SecretString::new("hf_from_keychain".to_owned())),
+        })
+        .unwrap();
+
+        assert_eq!(result.segments[0].speaker, "hf_from_keychain");
+    }
 
     #[test]
     fn parses_supported_providers() {

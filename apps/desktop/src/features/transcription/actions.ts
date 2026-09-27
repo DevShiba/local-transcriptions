@@ -9,6 +9,13 @@ export interface WhisperModel {
   recommended: boolean;
 }
 
+export interface HfTokenStatus {
+  ok: boolean;
+  detail: string;
+  savedInApp: boolean;
+  storeName: string;
+}
+
 export interface PipelineStatus {
   whisperCliPath: string;
   whisperCliOk: boolean;
@@ -20,7 +27,7 @@ export interface PipelineStatus {
   ffmpegOk: boolean;
   diarizationPythonPath: string;
   diarizationPythonOk: boolean;
-  diarizationHfTokenOk: boolean;
+  hfToken: HfTokenStatus;
   ollamaOk: boolean;
   ollamaUrl: string;
   hardwareLabel: string;
@@ -64,6 +71,15 @@ export async function listWhisperModels(): Promise<WhisperModel[]> {
 
 export async function getPipelineStatus(ollamaBaseUrl?: string): Promise<PipelineStatus> {
   return invoke<PipelineStatus>("get_pipeline_status", { ollamaBaseUrl: ollamaBaseUrl ?? null });
+}
+
+/** Write-only: the token goes to the OS credential store and is never returned. */
+export async function saveHfToken(token: string): Promise<void> {
+  return invoke("save_hf_token", { token });
+}
+
+export async function removeHfToken(): Promise<void> {
+  return invoke("remove_hf_token");
 }
 
 export async function readTranscript(path: string): Promise<TranscriptData> {

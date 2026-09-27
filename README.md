@@ -177,7 +177,9 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-diarization.txt
 ```
 
-Diarization uses pyannote, which requires accepting model terms on Hugging Face and providing an `HF_TOKEN` in `.env`. See the [pyannote access instructions](https://huggingface.co/pyannote/speaker-diarization-3.1).
+Diarization uses pyannote, which requires accepting model terms on Hugging Face and a Hugging Face access token. See the [pyannote access instructions](https://huggingface.co/pyannote/speaker-diarization-3.1).
+
+In the desktop app, paste the token under **Settings → Models → Hugging Face token**. It is stored in the OS credential store (Windows Credential Manager, the macOS Keychain, or the Secret Service keyring on Linux), is never written to disk by the app, and cannot be read back into the UI — only replaced or removed. `HF_TOKEN` in `.env` or the environment still works as a fallback, and is what the CLI uses. WSL usually runs no Secret Service, so there the app reports that no credential store is available and `.env` remains the way to set it.
 
 ---
 

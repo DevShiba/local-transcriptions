@@ -258,7 +258,7 @@ where
         write_json(&paths.metadata, metadata)?;
         on_progress(JobStatus::Diarizing, 0);
 
-        let diarization_config = DiarizationConfig::from_sources(
+        let mut diarization_config = DiarizationConfig::from_sources(
             &config.project_root,
             paths.normalized_audio.clone(),
             Some(paths.artifact_dir.clone()),
@@ -267,6 +267,7 @@ where
             config.python_path.clone(),
             config.diarization_model.clone(),
         )?;
+        diarization_config.hf_token = config.hf_token.clone();
         let mut diarization_result = diarize(&diarization_config)?;
         let source = PathBuf::from(&diarization_result.speaker_segments_path);
         copy_speaker_segments(&source, &paths.speaker_segments)?;
