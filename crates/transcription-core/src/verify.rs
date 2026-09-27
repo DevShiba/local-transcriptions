@@ -369,6 +369,11 @@ fn detect_hardware() -> HardwareReport {
         return report;
     }
 
+    #[cfg(windows)]
+    if let Some(report) = detect_vulkan_gpu() {
+        return report;
+    }
+
     let rocm = check_rocminfo();
     if rocm.ok {
         return HardwareReport {
@@ -442,6 +447,53 @@ fn detect_nvidia_gpu(wsl: bool) -> Option<HardwareReport> {
     })
 }
 
+/// Windows has no rocminfo, and nvidia-smi only covers NVIDIA. Every Vulkan-capable driver
+/// installs the Vulkan loader, and DXGI lists the hardware adapters with their dedicated VRAM;
+/// the bundled whisper-cli is a Vulkan build, so the largest adapter is the one it runs on.
+#[cfg(windows)]
+fn detect_vulkan_gpu() -> Option<HardwareReport> {
+    use windows::Win32::Graphics::Dxgi::{
+        CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1,
+    };
+
+    let loader = PathBuf::from(std::env::var_os("SystemRoot")?)
+        .join("System32")
+        .join("vulkan-1.dll");
+    if !loader.is_file() {
+        return None;
+    }
+
+    // SAFETY: DXGI enumeration hands back owned COM interfaces and plain descriptor structs;
+    // no raw pointer outlives a call.
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
+    let (gpu_name, memory_mb) = (0..)
+        .map_while(|index| unsafe { factory.EnumAdapters1(index) }.ok())
+        .filter_map(|adapter| unsafe { adapter.GetDesc1() }.ok())
+        .filter(|desc| desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
+        .map(|desc| {
+            let len = desc
+                .Description
+                .iter()
+                .position(|&unit| unit == 0)
+                .unwrap_or(desc.Description.len());
+            (
+                String::from_utf16_lossy(&desc.Description[..len]),
+                desc.DedicatedVideoMemory as u64 / 1_048_576,
+            )
+        })
+        .max_by_key(|(_, memory_mb)| *memory_mb)?;
+
+    Some(HardwareReport {
+        os: std::env::consts::OS.to_owned(),
+        arch: std::env::consts::ARCH.to_owned(),
+        wsl: false,
+        gpu_backend: "vulkan".to_owned(),
+        gpu_name,
+        gpu_memory_mb: Some(memory_mb),
+        detail: format!("{memory_mb} MB VRAM; whisper.cpp runs on it through Vulkan"),
+    })
+}
+
 fn nvidia_smi_path() -> Option<PathBuf> {
     find_on_path("nvidia-smi").or_else(|| {
         ["/usr/lib/wsl/lib/nvidia-smi", "/usr/bin/nvidia-smi"]
@@ -506,12 +558,14 @@ fn recommendations(
     }
 
     match (&hardware.gpu_backend[..], hardware.gpu_memory_mb) {
-        ("cuda", Some(mb)) if mb >= 10_000 => out.push(
-            "CUDA GPU has enough VRAM for large-v3-turbo-style Whisper models.".to_owned(),
-        ),
-        ("cuda", Some(_)) => out.push(
-            "CUDA GPU detected; prefer small or medium Whisper models if VRAM is limited.".to_owned(),
-        ),
+        ("cuda" | "vulkan", Some(mb)) if mb >= 10_000 => out.push(format!(
+            "{} has enough VRAM for large-v3-turbo-style Whisper models.",
+            hardware.gpu_name
+        )),
+        ("cuda" | "vulkan", Some(_)) => out.push(format!(
+            "{} detected; prefer small or medium Whisper models if VRAM is limited.",
+            hardware.gpu_name
+        )),
         ("rocm", _) => out.push(
             "ROCm detected; use a HIP/ROCm whisper.cpp build and verify your GPU architecture override only when required.".to_owned(),
         ),

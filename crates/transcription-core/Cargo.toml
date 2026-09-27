@@ -13,5 +13,9 @@ thiserror.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# Same version Tauri already pulls in; only the DXGI bindings are added for GPU detection.
+windows = { version = "0.61.3", features = ["Win32_Graphics_Dxgi"] }
+
 [dev-dependencies]
 tempfile.workspace = true
