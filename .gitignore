@@ -32,6 +32,8 @@ speaker-diarization/
 *.ogg
 *.flac
 *.srt
+*.transcript.txt
+*.transcript-raw.txt
 *.rttm
 *.Zone.Identifier
 *:Zone.Identifier
