@@ -44,3 +44,6 @@ whisper.cpp/
 whisper.cpp-vulkan/
 whisper.cpp/*.exe
 whisper.cpp/*.dll
+
+# Windows installer staging (scripts/build_windows_installer.sh)
+apps/desktop/src-tauri/windows-runtime/

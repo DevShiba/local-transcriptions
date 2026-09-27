@@ -73,7 +73,7 @@ The smoothest path. Install system dependencies via your package manager, build 
 
 ### Windows (native)
 
-Whisper.cpp GPU acceleration on native Windows requires either CUDA (NVIDIA) or a ROCm-for-Windows build (AMD). Check the [whisper.cpp build documentation](https://github.com/ggerganov/whisper.cpp/blob/master/docs/build.md) for current Windows GPU build instructions — they change as the project evolves.
+The simplest route is the installer built from WSL — see [Windows installer](#windows-installer-built-from-wsl). It ships a Vulkan build of whisper.cpp, which uses AMD, NVIDIA and Intel GPUs through the regular graphics driver. To build whisper.cpp natively instead (CUDA, ROCm-for-Windows), check the [whisper.cpp build documentation](https://github.com/ggerganov/whisper.cpp/blob/master/docs/build.md) — it changes as the project evolves.
 
 For Ollama on Windows, download the installer from https://ollama.com/download. AMD GPU support on Windows goes through ROCm; NVIDIA goes through CUDA. If Ollama falls back to CPU, it may need environment variables set before the process starts — refer to the [Ollama FAQ](https://github.com/ollama/ollama/blob/main/docs/faq.md) and [GPU documentation](https://github.com/ollama/ollama/blob/main/docs/gpu.md) for the current guidance.
 
@@ -222,6 +222,41 @@ For a production build:
 ```bash
 pnpm tauri build
 ```
+
+---
+
+## Windows installer (built from WSL)
+
+Builds a normal Windows setup `.exe` from WSL, so Windows needs no Rust, Node or project checkout. The installer bundles the app with:
+
+- `whisper-cli.exe` cross-compiled with the Vulkan backend (GPU through the regular driver; the build reads headers and `vulkan-1.lib` from the Windows Vulkan SDK under `/mnt/c/VulkanSDK`, override with `WINDOWS_VULKAN_SDK`)
+- `ffmpeg.exe` (gyan.dev essentials build) and `yt-dlp.exe`, at versions pinned and checksum-verified in `scripts/build_windows_installer.sh`
+- the Whisper model at `models/whisper/ggml-large-v3-turbo.bin` (override with `WHISPER_MODEL_FILE`)
+
+Not bundled: **Ollama** — install it on Windows; the app talks to `http://localhost:11434`. **Speaker diarization** (Python + pyannote) — the toggle is disabled in the installed app.
+
+One-time setup in WSL (plus `cmake`, `ninja`, `glslc` and `pnpm`, which the Linux build already uses). The MSVC C++ headers that `cargo xwin` downloads require Clang 19 or newer, and Ubuntu 24.04's default `clang` is 18, so install the versioned LLVM 20 packages (`clang-cl` lives in `clang-tools-20`):
+
+```bash
+sudo apt install -y nsis clang-20 clang-tools-20 lld-20 llvm-20
+cargo install --locked cargo-xwin
+```
+
+Build:
+
+```bash
+bash scripts/build_windows_installer.sh
+```
+
+The setup file lands in `target/x86_64-pc-windows-msvc/release/bundle/nsis/`. It installs per user (no admin rights) into `%LOCALAPPDATA%\transcription-desktop`; transcripts are stored in `%APPDATA%\com.miguel.transcription-desktop\runs`. The installer is unsigned, so Windows SmartScreen warns on first run (More info → Run anyway).
+
+Notes:
+
+- `cargo xwin` downloads the MSVC CRT and Windows SDK, which come under Microsoft's license terms.
+- An NSIS installer cannot exceed 2 GiB, so one large model is the most it can carry. Compression is off: the model barely compresses and LZMA over ~1.8 GB takes a long time.
+- The installed app reads a `.env` from its install folder when one is present (for example `WHISPER_THREADS=16`).
+- The bundled yt-dlp ages as sites change; bump the pinned version and rebuild when URL downloads start failing.
+- The essentials ffmpeg build is GPL-licensed. That is fine for personal use; publishing the installer brings GPL obligations for ffmpeg.
 
 ---
 
