@@ -19,7 +19,7 @@ pub async fn update_job_tags(
 ) -> Result<(), String> {
     validate_id(&job_id)?;
     let job_file = state.output_dir.join(&job_id).join("job.json");
-    let canonical = std::fs::canonicalize(&job_file).map_err(|e| e.to_string())?;
+    let canonical = dunce::canonicalize(&job_file).map_err(|e| e.to_string())?;
     if !canonical.starts_with(&state.output_dir) {
         return Err("path outside allowed directory".to_string());
     }
@@ -38,7 +38,7 @@ pub async fn update_job_title(
 ) -> Result<(), String> {
     validate_id(&job_id)?;
     let job_file = state.output_dir.join(&job_id).join("job.json");
-    let canonical = std::fs::canonicalize(&job_file).map_err(|e| e.to_string())?;
+    let canonical = dunce::canonicalize(&job_file).map_err(|e| e.to_string())?;
     if !canonical.starts_with(&state.output_dir) {
         return Err("path outside allowed directory".to_string());
     }
@@ -59,7 +59,7 @@ pub async fn delete_job(state: State<'_, AppState>, job_id: String) -> Result<()
     if !job_dir.exists() {
         return Ok(());
     }
-    let canonical = std::fs::canonicalize(&job_dir).map_err(|e| e.to_string())?;
+    let canonical = dunce::canonicalize(&job_dir).map_err(|e| e.to_string())?;
     if !canonical.starts_with(&state.output_dir) {
         return Err("path outside allowed directory".to_string());
     }
@@ -76,7 +76,7 @@ pub async fn delete_all_jobs(state: State<'_, AppState>) -> Result<(), String> {
         if !path.is_dir() {
             continue;
         }
-        let Ok(canonical) = std::fs::canonicalize(&path) else {
+        let Ok(canonical) = dunce::canonicalize(&path) else {
             continue;
         };
         if canonical.starts_with(&state.output_dir) {
@@ -90,7 +90,7 @@ pub async fn delete_all_jobs(state: State<'_, AppState>) -> Result<(), String> {
 pub async fn delete_job_audio(state: State<'_, AppState>, job_id: String) -> Result<(), String> {
     validate_id(&job_id)?;
     let job_dir = state.output_dir.join(&job_id);
-    let canonical = std::fs::canonicalize(&job_dir).map_err(|e| e.to_string())?;
+    let canonical = dunce::canonicalize(&job_dir).map_err(|e| e.to_string())?;
     if !canonical.starts_with(&state.output_dir) {
         return Err("path outside allowed directory".to_string());
     }

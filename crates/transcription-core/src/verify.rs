@@ -1,16 +1,17 @@
 use std::{
     collections::HashSet,
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
     Result,
-    config::{RuntimeConfig, find_on_path, make_absolute, read_dotenv, resolve_executable},
+    config::{
+        RuntimeConfig, default_tool, find_on_path, make_absolute, read_dotenv, resolve_executable,
+    },
+    process::{is_executable, tool_command},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -79,7 +80,7 @@ pub fn verify_runtime(project_root: &Path) -> Result<RuntimeReport> {
                 &dotenv
                     .get("YTDLP_PATH")
                     .cloned()
-                    .unwrap_or_else(|| "yt-dlp".to_owned()),
+                    .unwrap_or_else(|| default_tool(project_root, "yt-dlp")),
             )),
             false,
         ),
@@ -269,7 +270,7 @@ fn check_rocminfo() -> RuntimeCheck {
         };
     };
 
-    match Command::new(&rocminfo).output() {
+    match tool_command(&rocminfo).output() {
         Ok(output) if output.status.success() => RuntimeCheck {
             label: "rocminfo".to_owned(),
             ok: true,
@@ -303,7 +304,7 @@ fn check_nvidia_smi() -> RuntimeCheck {
         };
     };
 
-    match Command::new(&nvidia_smi).arg("-L").output() {
+    match tool_command(&nvidia_smi).arg("-L").output() {
         Ok(output) if output.status.success() => RuntimeCheck {
             label: "nvidia-smi".to_owned(),
             ok: true,
@@ -359,12 +360,6 @@ fn check_python(
     }
 }
 
-fn is_executable(path: &Path) -> bool {
-    path.metadata()
-        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
-}
-
 fn detect_hardware() -> HardwareReport {
     let os = std::env::consts::OS.to_owned();
     let arch = std::env::consts::ARCH.to_owned();
@@ -413,7 +408,7 @@ fn detect_wsl() -> bool {
 
 fn detect_nvidia_gpu(wsl: bool) -> Option<HardwareReport> {
     let nvidia_smi = nvidia_smi_path()?;
-    let output = Command::new(&nvidia_smi)
+    let output = tool_command(&nvidia_smi)
         .args([
             "--query-gpu=memory.total,name",
             "--format=csv,noheader,nounits",

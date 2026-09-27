@@ -125,7 +125,7 @@ pub async fn read_transcript(
     state: State<'_, AppState>,
     path: String,
 ) -> Result<serde_json::Value, String> {
-    let canonical = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    let canonical = dunce::canonicalize(&path).map_err(|e| e.to_string())?;
     if !canonical.starts_with(&state.output_dir) {
         return Err("path outside allowed directory".to_string());
     }
@@ -139,7 +139,7 @@ pub async fn save_transcript(
     path: String,
     data: serde_json::Value,
 ) -> Result<(), String> {
-    let canonical = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    let canonical = dunce::canonicalize(&path).map_err(|e| e.to_string())?;
     if !canonical.starts_with(&state.output_dir) {
         return Err("path outside allowed directory".to_string());
     }
@@ -163,7 +163,7 @@ pub async fn export_transcript(
     };
 
     let job_file = state.output_dir.join(&job_id).join("job.json");
-    let canonical = std::fs::canonicalize(&job_file).map_err(|e| e.to_string())?;
+    let canonical = dunce::canonicalize(&job_file).map_err(|e| e.to_string())?;
     if !canonical.starts_with(&state.output_dir) {
         return Err("path outside allowed directory".to_string());
     }
@@ -238,7 +238,7 @@ pub async fn translate_transcript(
     }
 
     let job_dir = state.output_dir.join(&job_id);
-    let canonical_dir = std::fs::canonicalize(&job_dir).map_err(|e| e.to_string())?;
+    let canonical_dir = dunce::canonicalize(&job_dir).map_err(|e| e.to_string())?;
     if !canonical_dir.starts_with(&state.output_dir) {
         return Err("path outside allowed directory".to_string());
     }
@@ -251,7 +251,7 @@ pub async fn translate_transcript(
         .as_str()
         .ok_or("no transcript available for this job")?;
 
-    let transcript_canonical = std::fs::canonicalize(transcript_path).map_err(|e| e.to_string())?;
+    let transcript_canonical = dunce::canonicalize(transcript_path).map_err(|e| e.to_string())?;
     if !transcript_canonical.starts_with(&state.output_dir) {
         return Err("path outside allowed directory".to_string());
     }

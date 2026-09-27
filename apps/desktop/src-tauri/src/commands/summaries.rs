@@ -68,7 +68,7 @@ pub async fn generate_summary(
     // Read and format all transcripts, combining them with section headers when multiple.
     let mut sections: Vec<String> = Vec::new();
     for (i, path) in transcript_json_paths.iter().enumerate() {
-        let canonical = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+        let canonical = dunce::canonicalize(path).map_err(|e| e.to_string())?;
         if !canonical.starts_with(&state.output_dir) {
             return Err("path outside allowed directory".to_string());
         }
@@ -185,7 +185,7 @@ pub async fn delete_summary(
         .join("summaries")
         .join(format!("{}.json", summary_id));
     if path.exists() {
-        let canonical = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
+        let canonical = dunce::canonicalize(&path).map_err(|e| e.to_string())?;
         if !canonical.starts_with(&state.output_dir) {
             return Err("path outside allowed directory".to_string());
         }
@@ -209,7 +209,7 @@ pub async fn export_summary(
         .join(&job_id)
         .join("summaries")
         .join(format!("{summary_id}.json"));
-    let canonical = std::fs::canonicalize(&summary_file).map_err(|e| e.to_string())?;
+    let canonical = dunce::canonicalize(&summary_file).map_err(|e| e.to_string())?;
     if !canonical.starts_with(&state.output_dir) {
         return Err("path outside allowed directory".to_string());
     }

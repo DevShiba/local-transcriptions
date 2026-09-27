@@ -1,9 +1,8 @@
 use std::{
     fs,
     io::{BufRead, BufReader},
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     time::Instant,
 };
 
@@ -15,6 +14,7 @@ use crate::{
     PipelineError, Result, TranscriptSegment,
     config::find_on_path,
     diarize,
+    process::{is_executable, tool_command},
     speakers::{apply_speakers, write_speaker_transcript},
     srt::parse_srt_file,
     time::{format_time, job_timestamp, utc_now},
@@ -455,7 +455,7 @@ fn run_download(
     let format_selector = config.audio_quality.format_selector();
 
     let start = Instant::now();
-    let output = Command::new(&ytdlp)
+    let output = tool_command(&ytdlp)
         .args([
             "--no-playlist",
             "-x",
@@ -578,7 +578,7 @@ fn validate_runtime(ffmpeg_path: &str, whisper_cli: &Path, model: &Path) -> Resu
         return Err(PipelineError::WhisperCliNotFound(whisper_cli.to_path_buf()));
     }
 
-    if whisper_cli.metadata()?.permissions().mode() & 0o111 == 0 {
+    if !is_executable(whisper_cli) {
         return Err(PipelineError::WhisperCliNotExecutable(
             whisper_cli.to_path_buf(),
         ));
@@ -598,7 +598,7 @@ where
     F: Fn(&str),
 {
     let started = Instant::now();
-    let mut child = Command::new(&command.program)
+    let mut child = tool_command(&command.program)
         .args(&command.args)
         .stderr(Stdio::piped())
         .spawn()

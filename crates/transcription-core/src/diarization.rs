@@ -1,13 +1,12 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
     time::Instant,
 };
 
 use serde::{Deserialize, Serialize};
 
-use crate::{PipelineError, Result, config::make_absolute};
+use crate::{PipelineError, Result, config::make_absolute, process::tool_command};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiarizationProvider {
@@ -119,7 +118,7 @@ fn diarize_with_pyannote(config: &DiarizationConfig) -> Result<DiarizationResult
     tracing::info!(provider = "pyannote", audio = %config.audio_path.display(), "starting diarization");
 
     let started = Instant::now();
-    let mut cmd = Command::new(&config.python_path);
+    let mut cmd = tool_command(&config.python_path);
     cmd.args(&args);
     if let Some(model) = &config.pyannote_model {
         cmd.env("PYANNOTE_MODEL", model);

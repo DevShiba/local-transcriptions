@@ -34,7 +34,7 @@ struct State {
 pub fn start(output_dir: PathBuf) -> std::io::Result<Config> {
     // Canonicalize output_dir once so the starts_with check is robust even if
     // the base path itself contains symlinks.
-    let output_dir = std::fs::canonicalize(&output_dir).unwrap_or(output_dir);
+    let output_dir = dunce::canonicalize(&output_dir).unwrap_or(output_dir);
 
     let std_listener = TcpListener::bind("127.0.0.1:0")?;
     let port = std_listener.local_addr()?.port();
@@ -138,7 +138,7 @@ async fn handle(mut stream: TcpStream, state: &State) {
     let file_path = PathBuf::from(percent_decode(encoded_path.as_bytes()));
 
     // Security: resolve symlinks and verify the file lives under output_dir.
-    let canonical = match std::fs::canonicalize(&file_path) {
+    let canonical = match dunce::canonicalize(&file_path) {
         Ok(p) => p,
         Err(_) => {
             respond_status(&mut stream, 404).await;

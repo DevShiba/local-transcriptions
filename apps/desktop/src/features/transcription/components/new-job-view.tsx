@@ -145,18 +145,21 @@ export function NewJobView() {
     !isRunning &&
     pipelineReady &&
     ((inputMode === "file" && filePath !== null) || (inputMode === "url" && urlValid));
+  // Diarization needs the Python/pyannote environment, which the Windows installer does not ship.
+  const diarizationAvailable = pipelineStatus === null || pipelineStatus.diarizationPythonOk;
+  const effectiveDiarize = diarize && diarizationAvailable;
 
   async function onStart() {
     setRunning(true);
     setRunError(null);
     setProgress(null);
     try {
-      const resolvedDiarizationModel = diarize && !twoChannel ? diarizationModel : null;
+      const resolvedDiarizationModel = effectiveDiarize && !twoChannel ? diarizationModel : null;
       const resolvedNumSpeakers = speakerMode === "manual" ? numSpeakers : null;
       const common = {
         title,
         language,
-        diarize,
+        diarize: effectiveDiarize,
         numSpeakers: resolvedNumSpeakers,
         modelPath: whisperModel,
         diarizationModel: resolvedDiarizationModel,
@@ -277,18 +280,20 @@ export function NewJobView() {
               <div>
                 <Label className="text-sm font-medium">Speaker diarization</Label>
                 <p className="text-xs text-muted-foreground">
-                  Identify and label individual speakers
+                  {diarizationAvailable
+                    ? "Identify and label individual speakers"
+                    : "Unavailable: no Python diarization environment found"}
                 </p>
               </div>
               <Switch
-                checked={diarize}
+                checked={effectiveDiarize}
                 onCheckedChange={setDiarize}
-                disabled={isRunning}
+                disabled={isRunning || !diarizationAvailable}
                 aria-label="Toggle speaker diarization"
               />
             </div>
 
-            {diarize && (
+            {effectiveDiarize && (
               <div className="space-y-3 pl-1">
                 <div className="flex gap-2">
                   {(["auto", "manual"] as SpeakerMode[]).map((m) => (

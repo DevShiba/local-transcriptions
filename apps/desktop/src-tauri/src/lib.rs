@@ -8,13 +8,13 @@ mod summary;
 use tauri::{Emitter, Manager};
 use transcription_core::read_dotenv;
 
-use state::{AppState, find_project_root};
+use state::{AppState, resolve_runtime_root};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            let project_root = find_project_root();
+            let project_root = resolve_runtime_root(app.path().resource_dir().ok());
             tracing::info!(project_root = %project_root.display(), "resolved project root");
 
             let output_dir = app
@@ -23,6 +23,10 @@ pub fn run() {
                 .map(|d| d.join("runs"))
                 .unwrap_or_else(|_| project_root.join("data/runs"));
             std::fs::create_dir_all(&output_dir)?;
+            // Every path check compares a canonical path against this prefix. `dunce` returns
+            // `C:\...` where `std::fs::canonicalize` returns `\\?\C:\...` on Windows, and the
+            // two forms never prefix-match.
+            let output_dir = dunce::canonicalize(&output_dir)?;
 
             let audio_cfg = audio_server::start(output_dir.clone())
                 .map_err(|e| format!("failed to start audio server: {e}"))?;

@@ -115,12 +115,12 @@ impl PipelineConfig {
         let ffmpeg_path = overrides
             .ffmpeg_path
             .or_else(|| env_value(&env_file, "FFMPEG_PATH"))
-            .unwrap_or_else(|| "ffmpeg".to_owned());
+            .unwrap_or_else(|| default_tool(project_root, "ffmpeg"));
 
         let whisper_cli = overrides
             .whisper_cli
             .or_else(|| env_value(&env_file, "WHISPER_CLI").map(PathBuf::from))
-            .unwrap_or_else(|| first_existing_path(project_root, whisper_cli_candidates()));
+            .unwrap_or_else(|| default_whisper_cli(project_root));
 
         let model = overrides
             .model
@@ -140,7 +140,7 @@ impl PipelineConfig {
         let ytdlp_path = overrides
             .ytdlp_path
             .or_else(|| env_value(&env_file, "YTDLP_PATH"))
-            .unwrap_or_else(|| "yt-dlp".to_owned());
+            .unwrap_or_else(|| default_tool(project_root, "yt-dlp"));
 
         let diarization_model = overrides
             .diarization_model
@@ -180,11 +180,11 @@ impl RuntimeConfig {
     pub(crate) fn from_sources(project_root: &Path) -> Result<Self> {
         let env_file = read_dotenv(&project_root.join(".env"))?;
 
-        let ffmpeg_path =
-            env_value(&env_file, "FFMPEG_PATH").unwrap_or_else(|| "ffmpeg".to_owned());
+        let ffmpeg_path = env_value(&env_file, "FFMPEG_PATH")
+            .unwrap_or_else(|| default_tool(project_root, "ffmpeg"));
         let whisper_cli = env_value(&env_file, "WHISPER_CLI")
             .map(PathBuf::from)
-            .unwrap_or_else(|| first_existing_path(project_root, whisper_cli_candidates()));
+            .unwrap_or_else(|| default_whisper_cli(project_root));
         let model = env_value(&env_file, "WHISPER_MODEL")
             .map(PathBuf::from)
             .unwrap_or_else(|| first_existing_path(project_root, model_candidates()));
@@ -247,6 +247,12 @@ fn unquote(value: &str) -> String {
 
 fn normalize_path_text(value: &str) -> String {
     let expanded = expand_home(value);
+    // Only a Linux build under WSL receives `C:\...` paths from the Windows host; a native
+    // Windows build must keep them as they are.
+    if cfg!(windows) {
+        return expanded;
+    }
+
     let mut chars = expanded.chars();
     let drive = chars.next();
     let colon = chars.next();
@@ -301,11 +307,46 @@ pub(crate) fn resolve_executable(project_root: &Path, value: &str) -> String {
 }
 
 pub fn find_on_path(program: &str) -> Option<PathBuf> {
+    let file_name = executable_file_name(program);
     env::var_os("PATH").and_then(|paths| {
         env::split_paths(&paths)
-            .map(|path| path.join(program))
+            .map(|path| path.join(&file_name))
             .find(|candidate| candidate.exists())
     })
+}
+
+/// `ffmpeg` is `ffmpeg.exe` on Windows; other platforms have no executable suffix.
+fn executable_file_name(program: &str) -> String {
+    let suffix = env::consts::EXE_SUFFIX;
+    if program.to_ascii_lowercase().ends_with(suffix) {
+        program.to_owned()
+    } else {
+        format!("{program}{suffix}")
+    }
+}
+
+/// A packaged build (the Windows installer) ships its tools under `<runtime root>/bin`.
+fn bundled_tool(project_root: &Path, name: &str) -> Option<PathBuf> {
+    let path = project_root.join("bin").join(executable_file_name(name));
+    path.is_file().then_some(path)
+}
+
+/// True when `root` holds a packaged runtime rather than a source checkout.
+pub fn is_bundled_runtime(root: &Path) -> bool {
+    bundled_tool(root, "whisper-cli").is_some()
+}
+
+/// A bundled tool wins over whatever is on PATH, so an installed app never depends on
+/// what else happens to be installed on the machine.
+pub(crate) fn default_tool(project_root: &Path, name: &str) -> String {
+    bundled_tool(project_root, name)
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|| name.to_owned())
+}
+
+fn default_whisper_cli(project_root: &Path) -> PathBuf {
+    bundled_tool(project_root, "whisper-cli")
+        .unwrap_or_else(|| first_existing_path(project_root, whisper_cli_candidates()))
 }
 
 fn first_existing_path(project_root: &Path, candidates: &[&str]) -> PathBuf {
@@ -346,7 +387,7 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::{normalize_path_text, read_dotenv};
+    use super::{ConfigOverrides, PipelineConfig, default_tool, is_bundled_runtime, read_dotenv};
 
     #[test]
     fn reads_dotenv_without_mutating_process_environment() {
@@ -365,10 +406,11 @@ mod tests {
         assert!(!values.contains_key("BROKEN"));
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn normalizes_windows_drive_paths_for_wsl() {
         assert_eq!(
-            normalize_path_text("C:\\Users\\miguel\\audio.mp3"),
+            super::normalize_path_text("C:\\Users\\miguel\\audio.mp3"),
             "/mnt/c/Users/miguel/audio.mp3"
         );
     }
@@ -378,5 +420,44 @@ mod tests {
         let resolved = super::resolve_executable(std::path::Path::new("/tmp"), "sh");
 
         assert!(resolved.ends_with("/sh"));
+    }
+
+    #[test]
+    fn bundled_tools_win_over_path_lookup() {
+        let dir = tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let suffix = std::env::consts::EXE_SUFFIX;
+        for tool in ["whisper-cli", "ffmpeg", "yt-dlp"] {
+            fs::write(bin.join(format!("{tool}{suffix}")), "").unwrap();
+        }
+
+        let config = PipelineConfig::from_sources(
+            dir.path(),
+            ConfigOverrides {
+                input_path: "audio.mp3".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        assert!(is_bundled_runtime(dir.path()));
+        assert_eq!(config.whisper_cli, bin.join(format!("whisper-cli{suffix}")));
+        assert_eq!(
+            config.ffmpeg_path,
+            bin.join(format!("ffmpeg{suffix}")).to_string_lossy()
+        );
+        assert_eq!(
+            config.ytdlp_path,
+            bin.join(format!("yt-dlp{suffix}")).to_string_lossy()
+        );
+    }
+
+    #[test]
+    fn falls_back_to_path_lookup_without_bundled_tools() {
+        let dir = tempdir().unwrap();
+
+        assert!(!is_bundled_runtime(dir.path()));
+        assert_eq!(default_tool(dir.path(), "ffmpeg"), "ffmpeg");
     }
 }
