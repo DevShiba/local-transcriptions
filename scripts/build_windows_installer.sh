@@ -79,6 +79,9 @@ if ((staged_bytes > MAX_STAGED_BYTES)); then
   exit 1
 fi
 
+# Tauri never clears old bundles; drop them so the path printed below is this build's.
+rm -f "${ROOT_DIR}/target/${TARGET}/release/bundle/nsis/"*-setup.exe
+
 (
   cd "${DESKTOP_DIR}"
   pnpm install --frozen-lockfile

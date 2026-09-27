@@ -248,13 +248,14 @@ Build:
 bash scripts/build_windows_installer.sh
 ```
 
-The setup file lands in `target/x86_64-pc-windows-msvc/release/bundle/nsis/`. It installs per user (no admin rights) into `%LOCALAPPDATA%\transcription-desktop`; transcripts are stored in `%APPDATA%\com.miguel.transcription-desktop\runs`. The installer is unsigned, so Windows SmartScreen warns on first run (More info → Run anyway).
+The setup file lands in `target/x86_64-pc-windows-msvc/release/bundle/nsis/`. It installs per user (no admin rights) into `%LOCALAPPDATA%\Local Transcription`; transcripts are stored in `%APPDATA%\com.miguel.transcription-desktop\runs`. That data folder and the saved Hugging Face token are keyed on the app identifier, so they survive a reinstall — keep `identifier` in `tauri.conf.json` unchanged. When uninstalling, leave "Delete the application data" unchecked unless you want the transcripts gone. The installer is unsigned, so Windows SmartScreen warns on first run (More info → Run anyway).
 
 Notes:
 
 - `cargo xwin` downloads the MSVC CRT and Windows SDK, which come under Microsoft's license terms.
 - An NSIS installer cannot exceed 2 GiB, so one large model is the most it can carry. Compression is off: the model barely compresses and LZMA over ~1.8 GB takes a long time.
 - The installed app reads a `.env` from its install folder when one is present (for example `WHISPER_THREADS=16`).
+- The app icon is generated from `apps/desktop/app-icon.svg`: edit it, run `pnpm tauri icon app-icon.svg` in `apps/desktop`, then delete the `android/`, `ios/` and `64x64.png` outputs that desktop builds do not use.
 - The bundled yt-dlp ages as sites change; bump the pinned version and rebuild when URL downloads start failing.
 - The essentials ffmpeg build is GPL-licensed. That is fine for personal use; publishing the installer brings GPL obligations for ffmpeg.
 

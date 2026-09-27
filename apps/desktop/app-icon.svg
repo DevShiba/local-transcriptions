@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <!-- Source for every app icon: `pnpm tauri icon app-icon.svg` regenerates src-tauri/icons. -->
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#151b11"/>
+  <g fill="#9ae600">
+    <rect x="44" y="96" width="22" height="64" rx="11"/>
+    <rect x="78" y="68" width="22" height="120" rx="11"/>
+    <rect x="112" y="86" width="22" height="84" rx="11"/>
+  </g>
+  <g fill="#eef5e4">
+    <rect x="148" y="86" width="64" height="20" rx="10"/>
+    <rect x="148" y="118" width="46" height="20" rx="10"/>
+    <rect x="148" y="150" width="64" height="20" rx="10"/>
+  </g>
+</svg>
