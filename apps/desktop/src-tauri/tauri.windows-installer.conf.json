@@ -8,8 +8,13 @@
     "windows": {
       "nsis": {
         "compression": "none",
-        "installerIcon": "icons/icon.ico"
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp",
+        "installerHooks": "installer/installer.nsh"
       }
-    }
+    },
+    "copyright": "Local Transcription"
   }
 }
