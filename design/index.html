@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Transcription</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<canvas id="land" aria-hidden="true"></canvas>
+<canvas id="was" aria-hidden="true"></canvas>
+<main id="room">
+  <div class="win" aria-hidden="true"><i><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></i><i><svg viewBox="0 0 12 12"><path d="M1.500 1.500h9v9h-9z"/></svg></i><i><svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11"/></svg></i></div>
+  <section id="say"></section>
+  <section id="find" aria-label="All recordings" hidden></section>
+  <article id="page" hidden></article>
+</main>
+<footer id="shelf">
+  <button id="new" type="button" data-do="new"><b></b><span></span></button>
+  <div id="row" role="group" aria-label="Recordings"></div>
+  <nav id="places" aria-label="Places"><button type="button" data-do="find">Find</button><button type="button" data-do="sums">Summaries</button><button type="button" data-do="settings">Settings</button></nav>
+</footer>
+<p id="sorry" hidden>The landscapes need WebGL 2, which this browser has turned off. Everything else works.</p>
+<script src="js/samples.js"></script>
+<script src="js/summaries.js"></script>
+<script src="js/land.js"></script>
+<script src="js/lands.js"></script>
+<script src="js/art.js"></script>
+<script src="js/app.js"></script>
+<script src="js/text.js"></script>
+<script src="js/places.js"></script>
+</body>
+</html>
