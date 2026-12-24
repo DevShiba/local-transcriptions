@@ -1,124 +1,89 @@
-import { useReducer } from "react";
-import type { TranscriptData } from "@/lib/types";
+import { useState } from "react";
+import type { TranscriptData, TranscriptSegment } from "@/lib/types";
 import { tauriError } from "@/lib/utils";
 import { saveTranscript } from "../actions";
+import { formatSpeakerLabel } from "../export-utils";
+import { putTranscript } from "../transcripts";
 
-type EditState =
-  | { phase: "idle" }
-  | { phase: "editing"; editData: TranscriptData; saveError: string | null }
-  | { phase: "saving"; editData: TranscriptData };
+interface Edit {
+  segments: TranscriptSegment[];
+  /** Voice key to the name typed for it. */
+  names: Record<string, string>;
+}
 
-type EditAction =
-  | { type: "enter"; data: TranscriptData }
-  | { type: "cancel" }
-  | { type: "save/start" }
-  | { type: "save/done" }
-  | { type: "save/error"; error: string }
-  | { type: "segment/text"; index: number; text: string }
-  | { type: "segment/speaker"; index: number; speaker: string | null };
-
-function editReducer(state: EditState, action: EditAction): EditState {
-  switch (action.type) {
-    case "enter":
-      return { phase: "editing", editData: action.data, saveError: null };
-    case "cancel":
-      return { phase: "idle" };
-    case "save/start":
-      if (state.phase !== "editing") return state;
-      return { phase: "saving", editData: state.editData };
-    case "save/done":
-      return { phase: "idle" };
-    case "save/error":
-      if (state.phase !== "saving") return state;
-      return { phase: "editing", editData: state.editData, saveError: action.error };
-    case "segment/text": {
-      if (state.phase === "idle") return state;
-      const segments = [...state.editData.segments];
-      segments[action.index] = { ...segments[action.index], text: action.text };
-      return { ...state, editData: { ...state.editData, segments } };
-    }
-    case "segment/speaker": {
-      if (state.phase === "idle") return state;
-      const segments = [...state.editData.segments];
-      segments[action.index] = { ...segments[action.index], speaker: action.speaker };
-      return { ...state, editData: { ...state.editData, segments } };
-    }
+/** The text as it would be saved. */
+function corrected(data: TranscriptData, edit: Edit): TranscriptData {
+  const names = { ...data.speaker_names };
+  for (const [voice, typed] of Object.entries(edit.names)) {
+    const name = typed.trim();
+    if (name && name !== formatSpeakerLabel(voice)) names[voice] = name;
+    else delete names[voice];
   }
+  return {
+    ...data,
+    speaker_names: Object.keys(names).length > 0 ? names : undefined,
+    segments: data.segments.map((was, i) => {
+      const now = edit.segments[i];
+      const text = now.text.trim();
+      // A phrase left as it was, or emptied, keeps its words to the letter.
+      return { ...now, text: !text || text === was.text.trim() ? was.text : text };
+    }),
+  };
 }
 
-interface UseTranscriptEditParams {
-  transcriptPath: string | undefined;
-  data: TranscriptData | null;
-  setData: (d: TranscriptData) => void;
-  speakerNames: Record<string, string>;
-  setSpeakerNames: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+function differs(a: TranscriptData, b: TranscriptData): boolean {
+  return (
+    JSON.stringify(a.speaker_names ?? {}) !== JSON.stringify(b.speaker_names ?? {}) ||
+    a.segments.some((s, i) => s.text !== b.segments[i].text || s.speaker !== b.segments[i].speaker)
+  );
 }
 
-interface UseTranscriptEditResult {
-  isEditing: boolean;
-  editData: TranscriptData | null;
-  isSaving: boolean;
-  saveError: string | null;
-  enter: () => void;
-  cancel: () => void;
-  save: () => Promise<void>;
-  changeSegmentText: (index: number, text: string) => void;
-  changeSegmentSpeaker: (index: number, speaker: string | null) => void;
-}
+export function useTranscriptEdit(path: string | undefined, data: TranscriptData | null) {
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const [isSaving, setSaving] = useState(false);
+  const [saveError, setError] = useState<string | null>(null);
 
-export function useTranscriptEdit({
-  transcriptPath,
-  data,
-  setData,
-  speakerNames,
-  setSpeakerNames,
-}: UseTranscriptEditParams): UseTranscriptEditResult {
-  const [state, dispatch] = useReducer(editReducer, { phase: "idle" });
+  const changeSegment = (index: number, change: Partial<TranscriptSegment>) =>
+    setEdit(
+      (e) =>
+        e && { ...e, segments: e.segments.map((s, i) => (i === index ? { ...s, ...change } : s)) }
+    );
 
   function enter() {
     if (!data) return;
-    dispatch({ type: "enter", data: structuredClone(data) });
-  }
-
-  function cancel() {
-    dispatch({ type: "cancel" });
-    setSpeakerNames(data?.speaker_names ?? {});
+    setError(null);
+    setEdit({ segments: data.segments, names: { ...data.speaker_names } });
   }
 
   async function save() {
-    if (state.phase !== "editing" || !transcriptPath) return;
-    const toSave: TranscriptData = {
-      ...state.editData,
-      speaker_names: Object.keys(speakerNames).length > 0 ? speakerNames : undefined,
-    };
-    dispatch({ type: "save/start" });
+    if (!edit || !data || !path || isSaving) return;
+    const toSave = corrected(data, edit);
+    setSaving(true);
+    setError(null);
     try {
-      await saveTranscript(transcriptPath, toSave);
-      setData(toSave);
-      setSpeakerNames(toSave.speaker_names ?? {});
-      dispatch({ type: "save/done" });
+      await saveTranscript(path, toSave);
+      putTranscript(path, toSave);
+      setEdit(null);
     } catch (e) {
-      dispatch({ type: "save/error", error: tauriError(e, "Failed to save. Try again.") });
+      setError(tauriError(e, "Failed to save. Try again."));
+    } finally {
+      setSaving(false);
     }
   }
 
-  function changeSegmentText(index: number, text: string) {
-    dispatch({ type: "segment/text", index, text });
-  }
-
-  function changeSegmentSpeaker(index: number, speaker: string | null) {
-    dispatch({ type: "segment/speaker", index, speaker });
-  }
-
   return {
-    isEditing: state.phase !== "idle",
-    editData: state.phase !== "idle" ? state.editData : null,
-    isSaving: state.phase === "saving",
-    saveError: state.phase === "editing" ? state.saveError : null,
+    edit,
+    isEditing: !!edit,
+    changed: !!edit && !!data && differs(corrected(data, edit), data),
+    isSaving,
+    saveError,
     enter,
-    cancel,
+    cancel: () => setEdit(null),
     save,
-    changeSegmentText,
-    changeSegmentSpeaker,
+    changeSegmentText: (index: number, text: string) => changeSegment(index, { text }),
+    changeSegmentSpeaker: (index: number, speaker: string | null) =>
+      changeSegment(index, { speaker }),
+    renameVoice: (voice: string, name: string) =>
+      setEdit((e) => e && { ...e, names: { ...e.names, [voice]: name } }),
   };
 }

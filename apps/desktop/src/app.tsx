@@ -1,40 +1,106 @@
-import { useEffect } from "react";
-import { AppSidebar } from "@/components/app-sidebar";
-import { SettingsView } from "@/features/settings/components/settings-view";
+import { listen } from "@tauri-apps/api/event";
+import { useEffect, useState } from "react";
 import { loadJobs } from "@/features/transcription/actions";
-import { JobDetailView } from "@/features/transcription/components/job-detail-view";
-import { NewJobView } from "@/features/transcription/components/new-job-view";
-import { SummariesView } from "@/features/transcription/components/summaries-view";
-import { useTheme } from "@/hooks/use-theme";
+import { dropFile } from "@/features/transcription/files";
+import { player } from "@/features/transcription/hooks/use-audio-player";
+import { useNewJobStore } from "@/features/transcription/store";
+import { addSummaryToken } from "@/features/transcription/summaries";
+import { loadTranscript } from "@/features/transcription/transcripts";
+import { addTranslationToken } from "@/features/transcription/translations";
 import { loadPersistedSettings } from "@/lib/native-settings";
+import { Landscape } from "@/scenery/Landscape";
+import { Gallery } from "@/screens/gallery";
+import { Page } from "@/screens/page";
+import { Say } from "@/screens/say";
+import { Shelf } from "@/screens/shelf";
+import { useKeys } from "@/screens/use-keys";
+import { useScene } from "@/screens/use-scene";
+import { useShownJob } from "@/screens/use-shown-job";
+import { WindowControls } from "@/screens/window-controls";
 import { useAppStore } from "@/store/app";
 import { useJobsStore } from "@/store/jobs";
 import { useSettingsStore } from "@/store/settings";
 
-function App() {
-  const { view, selectedJobId } = useAppStore();
-  const initJobs = useJobsStore((s) => s.initJobs);
-  const hydrate = useSettingsStore((s) => s.hydrate);
-  useTheme();
+/** Events from the app's own side, heard on every screen. */
+function useNativeEvents() {
+  useEffect(() => {
+    const listening = [
+      listen<string>("file:dropped", (e) => dropFile(e.payload)),
+      listen<{ stage: string; pct: number }>("transcription:progress", (e) =>
+        useNewJobStore.getState().setProgress(e.payload)
+      ),
+      listen<{ id: string; token: string }>("translation:token", (e) =>
+        addTranslationToken(e.payload)
+      ),
+      listen<{ id: string; token: string }>("summary:token", (e) => addSummaryToken(e.payload)),
+    ];
+    return () => {
+      for (const unlisten of listening) unlisten.then((stop) => stop()).catch(console.error);
+    };
+  }, []);
+}
+
+/** True once the settings and the recordings are read, or could not be. */
+function useLoaded() {
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    Promise.all([
+      loadPersistedSettings().then(useSettingsStore.getState().hydrate).catch(console.error),
+      loadJobs().then(useJobsStore.getState().initJobs).catch(console.error),
+    ]).then(() => setLoaded(true));
+  }, []);
+  return loaded;
+}
+
+function Screens() {
+  const view = useAppStore((s) => s.view);
+  const job = useShownJob();
+  const scene = useScene();
+  const sound = job?.normalized_audio_path ?? null;
+  const text = job?.transcript_json_path;
+  useKeys();
+
+  useEffect(() => player.load(sound), [sound]);
 
   useEffect(() => {
-    loadPersistedSettings().then(hydrate).catch(console.error);
-  }, [hydrate]);
+    if (text) loadTranscript(text);
+  }, [text]);
 
   useEffect(() => {
-    loadJobs().then(initJobs).catch(console.error);
-  }, [initJobs]);
+    if (view !== "main" && view !== "text") player.pause();
+    // app.css lays the window out from these two.
+    document.body.dataset.view = view === "summaries" ? "sums" : view;
+    document.body.classList.toggle(
+      "paged",
+      view === "text" || view === "summaries" || view === "settings"
+    );
+  }, [view]);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background text-foreground">
-      <AppSidebar />
-      <main className="flex-1 overflow-hidden">
-        {view === "new-job" && <NewJobView />}
-        {view === "job-detail" && selectedJobId && <JobDetailView jobId={selectedJobId} />}
-        {view === "summaries" && <SummariesView />}
-        {view === "settings" && <SettingsView />}
+    <>
+      <Landscape scene={scene} />
+      <main id="room">
+        <WindowControls />
+        <Say />
+        {view === "find" && <Gallery />}
+        <div className="drag" data-tauri-drag-region />
+        <Page />
       </main>
-    </div>
+      <Shelf />
+    </>
+  );
+}
+
+function App() {
+  const loaded = useLoaded();
+  useNativeEvents();
+
+  if (loaded) return <Screens />;
+  return (
+    <main id="room">
+      <WindowControls />
+      <div className="drag" data-tauri-drag-region />
+    </main>
   );
 }
 

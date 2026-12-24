@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { persistSetting } from "@/lib/native-settings";
 import { useSettingsStore } from "./settings";
 
 // native-settings performs IPC calls; stub it out for unit tests.
@@ -14,7 +15,8 @@ const defaults = {
   defaultOllamaModel: null,
   ollamaBaseUrl: "",
   diarizationModel: "pyannote/speaker-diarization-3.1",
-  sidebarWidth: 224,
+  movement: "always" as const,
+  places: {},
 };
 
 beforeEach(() => {
@@ -31,16 +33,17 @@ describe("default values", () => {
     expect(s.defaultOllamaModel).toBeNull();
     expect(s.ollamaBaseUrl).toBe("");
     expect(s.diarizationModel).toBe("pyannote/speaker-diarization-3.1");
-    expect(s.sidebarWidth).toBe(224);
+    expect(s.movement).toBe("always");
+    expect(s.places).toEqual({});
   });
 });
 
 describe("hydrate", () => {
   it("applies a partial settings object", () => {
-    useSettingsStore.getState().hydrate({ theme: "dark", sidebarWidth: 280 });
+    useSettingsStore.getState().hydrate({ theme: "dark", movement: "busy" });
     const s = useSettingsStore.getState();
     expect(s.theme).toBe("dark");
-    expect(s.sidebarWidth).toBe(280);
+    expect(s.movement).toBe("busy");
     expect(s.copyFormat).toBe("text");
   });
 
@@ -110,13 +113,26 @@ describe("setOllamaBaseUrl", () => {
   });
 });
 
-describe("setSidebarWidth", () => {
-  it("updates the sidebar width", () => {
-    useSettingsStore.getState().setSidebarWidth(260);
-    expect(useSettingsStore.getState().sidebarWidth).toBe(260);
+describe("places", () => {
+  it("keeps the place of each recording on disk", () => {
+    useSettingsStore.getState().setPlace("job-1", "key-1");
+    useSettingsStore.getState().setPlace("job-2", "key-2");
+    expect(persistSetting).toHaveBeenLastCalledWith("places", {
+      "job-1": "key-1",
+      "job-2": "key-2",
+    });
   });
-  it("does not affect other fields", () => {
-    useSettingsStore.getState().setSidebarWidth(300);
-    expect(useSettingsStore.getState().theme).toBe("system");
+
+  it("drops only the deleted recording's place, on disk too", () => {
+    useSettingsStore.setState({ places: { "job-1": "key-1", "job-2": "key-2" } });
+    useSettingsStore.getState().forgetPlace("job-1");
+    expect(useSettingsStore.getState().places).toEqual({ "job-2": "key-2" });
+    expect(persistSetting).toHaveBeenLastCalledWith("places", { "job-2": "key-2" });
+  });
+
+  it("drops every place when everything is deleted", () => {
+    useSettingsStore.setState({ places: { "job-1": "key-1" } });
+    useSettingsStore.getState().forgetAllPlaces();
+    expect(persistSetting).toHaveBeenLastCalledWith("places", {});
   });
 });

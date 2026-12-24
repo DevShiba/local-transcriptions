@@ -65,10 +65,10 @@ describe("prefillFromJob", () => {
     useNewJobStore.getState().prefillFromJob(completedJob);
     expect(useNewJobStore.getState().title).toBe("My Talk");
   });
-  it("uses empty string for title when the job has none", () => {
+  it("names an untitled recording after its source, not after the app's copy of the sound", () => {
     const noTitle = { ...completedJob, title: undefined };
     useNewJobStore.getState().prefillFromJob(noTitle);
-    expect(useNewJobStore.getState().title).toBe("");
+    expect(useNewJobStore.getState().title).toBe("input");
   });
   it("copies language from the job", () => {
     useNewJobStore.getState().prefillFromJob(completedJob);

@@ -1,32 +1,45 @@
 import type React from "react";
+import { normalize } from "@/lib/utils";
 
-export function highlightText(text: string, query: string): React.ReactNode {
-  const q = query.toLowerCase();
-  const nodes: React.ReactNode[] = [];
-  const lower = text.toLowerCase();
-  let lastIdx = 0;
-  let idx = lower.indexOf(q);
-  let key = 0;
-  while (idx !== -1) {
-    if (idx > lastIdx) nodes.push(text.slice(lastIdx, idx));
-    nodes.push(
-      <mark
-        key={key++}
-        className="rounded-sm bg-yellow-200 text-yellow-900 dark:bg-yellow-700 dark:text-yellow-100"
-      >
-        {text.slice(idx, idx + query.length)}
-      </mark>
-    );
-    lastIdx = idx + query.length;
-    idx = lower.indexOf(q, lastIdx);
+/**
+ * Every place the words appear, ignoring case and accents, as start and end among the letters of
+ * the text.
+ */
+export function findRanges(text: string, query: string): [number, number][] {
+  const needle = normalize(query.trim());
+  if (!needle) return [];
+  // Where each letter of the plain text comes from.
+  const from: number[] = [];
+  const flat = [...text]
+    .map((c, i) => {
+      const plain = normalize(c);
+      for (let k = 0; k < plain.length; k++) from.push(i);
+      return plain;
+    })
+    .join("");
+  const found: [number, number][] = [];
+  for (let i = flat.indexOf(needle); i !== -1; i = flat.indexOf(needle, i + needle.length)) {
+    found.push([from[i], from[i + needle.length - 1] + 1]);
   }
-  if (lastIdx < text.length) nodes.push(text.slice(lastIdx));
-  return nodes.length === 0 ? text : nodes;
+  return found;
 }
 
-export function speakerColor(speaker: string): string {
-  const match = /(\d+)/.exec(speaker);
-  const n = match ? Number.parseInt(match[1], 10) : 0;
-  const hue = Math.round((n * 137.508) % 360);
-  return `hsl(${hue}, 65%, 48%)`;
+/** Marks every place the words appear; `here` is the one the person is at. */
+export function highlightText(text: string, query: string, here = -1): React.ReactNode {
+  const found = findRanges(text, query);
+  if (found.length === 0) return text;
+  const chars = [...text];
+  const nodes: React.ReactNode[] = [];
+  let done = 0;
+  found.forEach(([start, end], i) => {
+    if (start > done) nodes.push(chars.slice(done, start).join(""));
+    nodes.push(
+      <mark key={start} className={i === here ? "here" : undefined}>
+        {chars.slice(start, end).join("")}
+      </mark>
+    );
+    done = end;
+  });
+  if (done < chars.length) nodes.push(chars.slice(done).join(""));
+  return nodes;
 }

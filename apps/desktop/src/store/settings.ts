@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persistSetting } from "@/lib/native-settings";
+import type { Movement } from "@/scenery/scenery";
 
 export type CopyFormat = "text" | "json";
 export type Theme = "light" | "dark" | "system";
@@ -12,7 +13,9 @@ export interface PersistedSettings {
   defaultOllamaModel: string | null;
   ollamaBaseUrl: string;
   diarizationModel: string;
-  sidebarWidth: number;
+  movement: Movement;
+  /** Job id to the key its landscape was made from. */
+  places: Record<string, string>;
 }
 
 interface SettingsState extends PersistedSettings {
@@ -24,7 +27,10 @@ interface SettingsState extends PersistedSettings {
   setDefaultOllamaModel: (model: string | null) => void;
   setOllamaBaseUrl: (url: string) => void;
   setDiarizationModel: (model: string) => void;
-  setSidebarWidth: (width: number) => void;
+  setMovement: (movement: Movement) => void;
+  setPlace: (jobId: string, key: string) => void;
+  forgetPlace: (jobId: string) => void;
+  forgetAllPlaces: () => void;
 }
 
 const defaults: PersistedSettings = {
@@ -35,10 +41,11 @@ const defaults: PersistedSettings = {
   defaultOllamaModel: null,
   ollamaBaseUrl: "",
   diarizationModel: "pyannote/speaker-diarization-3.1",
-  sidebarWidth: 224,
+  movement: "always",
+  places: {},
 };
 
-export const useSettingsStore = create<SettingsState>()((set) => ({
+export const useSettingsStore = create<SettingsState>()((set, get) => ({
   ...defaults,
   hydrate: (settings) => set(settings),
   setCopyFormat: (copyFormat) => {
@@ -69,8 +76,22 @@ export const useSettingsStore = create<SettingsState>()((set) => ({
     set({ diarizationModel });
     void persistSetting("diarizationModel", diarizationModel);
   },
-  setSidebarWidth: (sidebarWidth) => {
-    set({ sidebarWidth });
-    void persistSetting("sidebarWidth", sidebarWidth);
+  setMovement: (movement) => {
+    set({ movement });
+    void persistSetting("movement", movement);
+  },
+  setPlace: (jobId, key) => {
+    const places = { ...get().places, [jobId]: key };
+    set({ places });
+    void persistSetting("places", places);
+  },
+  forgetPlace: (jobId) => {
+    const { [jobId]: _, ...places } = get().places;
+    set({ places });
+    void persistSetting("places", places);
+  },
+  forgetAllPlaces: () => {
+    set({ places: {} });
+    void persistSetting("places", {});
   },
 }));

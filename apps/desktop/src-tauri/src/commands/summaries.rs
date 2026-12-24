@@ -10,6 +10,14 @@ use crate::{
     summary::{Summary, collect_summaries},
 };
 
+/// The first `limit` characters, with an ellipsis when something was left out.
+fn shorten(text: &str, limit: usize) -> String {
+    match text.char_indices().nth(limit) {
+        Some((end, _)) => format!("{}…", text[..end].trim_end()),
+        None => text.to_string(),
+    }
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn generate_summary(
@@ -127,11 +135,7 @@ pub async fn generate_summary(
     )
     .map_err(|e| e.to_string())?;
 
-    let short_prompt = if s.prompt.len() > 60 {
-        format!("{}…", s.prompt[..60].trim_end())
-    } else {
-        s.prompt.clone()
-    };
+    let short_prompt = shorten(&s.prompt, 60);
     app.notification()
         .builder()
         .title("Summary ready")
@@ -250,4 +254,15 @@ pub async fn export_summary(
 
     std::fs::write(&dest, content).map_err(|e| e.to_string())?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shorten;
+
+    #[test]
+    fn a_long_prompt_is_cut_between_characters() {
+        assert_eq!(shorten("short", 60), "short");
+        assert_eq!(shorten("ação é ótima", 4), "ação…");
+    }
 }

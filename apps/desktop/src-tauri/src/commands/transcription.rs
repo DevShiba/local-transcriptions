@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use tauri::{Emitter, State};
@@ -237,6 +237,7 @@ pub async fn export_transcript(
 
 #[tauri::command]
 pub async fn translate_transcript(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     job_id: String,
     target_language: String,
@@ -298,7 +299,17 @@ pub async fn translate_transcript(
 
     let base_url =
         ollama::resolve_local_base_url(ollama_base_url.as_deref(), &state.ollama_base_url)?;
-    let response = ollama::call_ollama(&base_url, &model, system, &user_msg).await?;
+    // Streamed so that the screen can count the phrases as they come.
+    let response = ollama::call_ollama_streaming(
+        &app,
+        "translation:token",
+        &job_id,
+        &base_url,
+        &model,
+        system,
+        &user_msg,
+    )
+    .await?;
 
     let translations = parse_numbered_translations(&response, segment_count);
 
@@ -314,7 +325,32 @@ pub async fn translate_transcript(
     }
     transcript["language"] = serde_json::Value::String(target_language.clone());
 
-    let safe_lang: String = target_language
+    let path = keep_translation(&canonical_dir, &target_language, &transcript)?;
+
+    Ok(TranslationResult {
+        language: target_language,
+        path,
+    })
+}
+
+/// Writes the translation beside the recording and names it in job.json. The model takes
+/// minutes, so job.json is read here: what was renamed, tagged or removed meanwhile stays.
+fn keep_translation(
+    job_dir: &Path,
+    language: &str,
+    transcript: &serde_json::Value,
+) -> Result<String, String> {
+    let job_file = job_dir.join("job.json");
+    // Before anything is written: a deleted recording stays deleted.
+    let job_raw = std::fs::read_to_string(&job_file).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => {
+            "The recording was deleted while it was being translated.".to_string()
+        }
+        _ => e.to_string(),
+    })?;
+    let mut job_value: serde_json::Value =
+        serde_json::from_str(&job_raw).map_err(|e| e.to_string())?;
+    let safe_lang: String = language
         .chars()
         .map(|c| {
             if c.is_alphanumeric() {
@@ -324,67 +360,109 @@ pub async fn translate_transcript(
             }
         })
         .collect();
-    let translation_file = canonical_dir.join(format!("translation_{safe_lang}.json"));
+    let translation_file = job_dir.join(format!("translation_{safe_lang}.json"));
     std::fs::write(
         &translation_file,
-        serde_json::to_string_pretty(&transcript).map_err(|e| e.to_string())?,
+        serde_json::to_string_pretty(transcript).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
     let path = translation_file.to_string_lossy().into_owned();
 
-    let mut job_value: serde_json::Value =
-        serde_json::from_str(&job_raw).map_err(|e| e.to_string())?;
     if !job_value["translations"].is_object() {
         job_value["translations"] = serde_json::Value::Object(serde_json::Map::new());
     }
-    job_value["translations"][&target_language] = serde_json::Value::String(path.clone());
+    job_value["translations"][language] = serde_json::Value::String(path.clone());
     let updated = serde_json::to_string_pretty(&job_value).map_err(|e| e.to_string())? + "\n";
     std::fs::write(&job_file, updated).map_err(|e| e.to_string())?;
 
-    Ok(TranslationResult {
-        language: target_language,
-        path,
-    })
+    Ok(path)
 }
 
+/// The model's answer, each line placed by its own number, so that a merged or skipped line
+/// moves no other. A phrase that did not come back is left "".
 fn parse_numbered_translations(response: &str, expected: usize) -> Vec<String> {
-    let mut results: Vec<String> = Vec::with_capacity(expected);
-    let mut current = String::new();
-    let mut in_item = false;
+    let mut results = vec![String::new(); expected];
+    // The phrase the last numbered line was about, for a line that goes on from it.
+    let mut at = None;
 
-    for line in response.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        // Accept "N. text" or "N) text"
-        let is_numbered = line
-            .split_once(". ")
-            .or_else(|| line.split_once(") "))
-            .filter(|(prefix, _)| !prefix.is_empty() && prefix.chars().all(|c| c.is_ascii_digit()));
-
-        if let Some((_, rest)) = is_numbered {
-            if in_item {
-                results.push(current.trim().to_string());
+    for line in response
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        if let Some((number, rest)) = numbered(line) {
+            at = number
+                .checked_sub(1)
+                .filter(|&i| results.get(i).is_some_and(String::is_empty));
+            if let Some(i) = at {
+                results[i] = rest.to_string();
             }
-            current = rest.to_string();
-            in_item = true;
-        } else if in_item {
-            // Continuation of a multi-line segment
-            current.push(' ');
-            current.push_str(line);
+        } else if let Some(i) = at {
+            results[i].push(' ');
+            results[i].push_str(line);
         }
     }
-    if in_item && !current.is_empty() {
-        results.push(current.trim().to_string());
-    }
 
-    results
+    results.iter().map(|text| text.trim().to_string()).collect()
+}
+
+/// "N. text" or "N) text"; the text may be missing.
+fn numbered(line: &str) -> Option<(usize, &str)> {
+    let end = line.find(|c: char| !c.is_ascii_digit())?;
+    let number = line[..end].parse().ok()?;
+    let rest = line[end..].strip_prefix(['.', ')'])?;
+    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some((number, rest))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_numbered_translations;
+    use super::{keep_translation, parse_numbered_translations};
+
+    #[test]
+    fn a_translation_keeps_what_changed_while_it_was_made() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let job_file = dir.path().join("job.json");
+        // Renamed, tagged and its sound removed while the model was working.
+        std::fs::write(
+            &job_file,
+            r#"{"title":"New","tags":["Work"],"normalized_audio_path":null}"#,
+        )
+        .unwrap();
+
+        let path = keep_translation(dir.path(), "French", &serde_json::json!({})).unwrap();
+
+        let job: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&job_file).unwrap()).unwrap();
+        assert_eq!(job["title"], "New");
+        assert_eq!(job["tags"], serde_json::json!(["Work"]));
+        assert!(job["normalized_audio_path"].is_null());
+        assert_eq!(job["translations"]["French"], path.as_str());
+    }
+
+    #[test]
+    fn a_translation_of_a_deleted_recording_is_not_written() {
+        let dir = tempfile::TempDir::new().unwrap();
+        // The folder can outlive job.json, when a deletion stopped half way.
+        assert!(keep_translation(dir.path(), "French", &serde_json::json!({})).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_skipped_or_merged_line_does_not_move_the_ones_after_it() {
+        let input = "1. One\n3. Three\n4) Four. Five\n9. Invented";
+        assert_eq!(
+            parse_numbered_translations(input, 5),
+            vec!["One", "", "Three", "Four. Five", ""]
+        );
+    }
+
+    #[test]
+    fn a_number_with_nothing_after_it_is_not_part_of_the_line_before() {
+        assert_eq!(
+            parse_numbered_translations("1. One\n2.\n3. 3.5 million\n3.5 more", 3),
+            vec!["One", "", "3.5 million 3.5 more"]
+        );
+    }
 
     #[test]
     fn parse_numbered_empty_input_returns_empty_vec() {
@@ -429,10 +507,7 @@ mod tests {
 
     #[test]
     fn parse_numbered_no_numbered_lines_returns_empty() {
-        assert_eq!(
-            parse_numbered_translations("just some text", 1),
-            Vec::<String>::new()
-        );
+        assert_eq!(parse_numbered_translations("just some text", 1), vec![""]);
     }
 
     #[test]

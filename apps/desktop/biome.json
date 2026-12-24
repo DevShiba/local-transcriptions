@@ -16,7 +16,6 @@
   },
   "linter": {
     "enabled": true,
-    "includes": ["**", "!src/components/ui/**"],
     "rules": {
       "recommended": true,
       "style": {
@@ -28,11 +27,6 @@
     "formatter": {
       "quoteStyle": "double",
       "trailingCommas": "es5"
-    }
-  },
-  "css": {
-    "parser": {
-      "tailwindDirectives": true
     }
   }
 }

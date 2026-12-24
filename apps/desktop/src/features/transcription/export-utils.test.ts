@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TranscriptData } from "@/lib/types";
 import {
+  copyText,
   formatAsJson,
   formatAsSrt,
   formatAsTxt,
@@ -22,11 +23,11 @@ const transcript: TranscriptData = {
 };
 
 describe("formatSpeakerLabel", () => {
-  it("converts SPEAKER_0 to Speaker 1 (1-indexed)", () => {
-    expect(formatSpeakerLabel("SPEAKER_0")).toBe("Speaker 1");
+  it("converts SPEAKER_0 to Voice 1 (counted from 1)", () => {
+    expect(formatSpeakerLabel("SPEAKER_0")).toBe("Voice 1");
   });
-  it("converts SPEAKER_5 to Speaker 6", () => {
-    expect(formatSpeakerLabel("SPEAKER_5")).toBe("Speaker 6");
+  it("converts SPEAKER_5 to Voice 6", () => {
+    expect(formatSpeakerLabel("SPEAKER_5")).toBe("Voice 6");
   });
   it("returns the value unchanged when there is no digit suffix", () => {
     expect(formatSpeakerLabel("Alice")).toBe("Alice");
@@ -43,7 +44,7 @@ describe("resolveDisplayName", () => {
     expect(resolveDisplayName("SPEAKER_0", names)).toBe("Alice");
   });
   it("falls back to formatSpeakerLabel when speaker is not in the dict", () => {
-    expect(resolveDisplayName("SPEAKER_1", names)).toBe("Speaker 2");
+    expect(resolveDisplayName("SPEAKER_1", names)).toBe("Voice 2");
   });
 });
 
@@ -67,7 +68,7 @@ describe("formatAsTxt", () => {
       { SPEAKER_0: "Alice" }
     );
     expect(result).toContain("Alice:");
-    expect(result).toContain("Speaker 2:");
+    expect(result).toContain("Voice 2:");
   });
   it("joins segments with newline", () => {
     const result = formatAsTxt(transcript, { timestamps: false, speakers: false }, {});
@@ -169,5 +170,19 @@ describe("formatAsJson", () => {
     expect(() =>
       JSON.parse(formatAsJson(transcript, { timestamps: true, speakers: true }))
     ).not.toThrow();
+  });
+});
+
+describe("copyText", () => {
+  it("copies plain lines, with times when asked", () => {
+    expect(copyText(transcript, "text", true)).toBe(
+      "[0:00] Alice: Hello world\n[0:02] Voice 2: How are you"
+    );
+  });
+  it("copies data with the names as they are shown", () => {
+    expect(JSON.parse(copyText(transcript, "json", false))).toEqual([
+      { speaker: "Alice", text: "Hello world" },
+      { speaker: "Voice 2", text: "How are you" },
+    ]);
   });
 });

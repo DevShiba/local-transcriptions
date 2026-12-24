@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cn, matchesQuery, normalize, tauriError } from "./utils";
+import { matchesQuery, normalize, tauriError } from "./utils";
 
 describe("normalize", () => {
   it("lowercases ASCII", () => {
@@ -60,20 +60,5 @@ describe("tauriError", () => {
   });
   it("returns fallback for plain objects", () => {
     expect(tauriError({ message: "boom" }, "fallback")).toBe("fallback");
-  });
-});
-
-describe("cn", () => {
-  it("merges class names", () => {
-    expect(cn("a", "b")).toBe("a b");
-  });
-  it("skips falsy conditional classes", () => {
-    expect(cn("a", false && "b", "c")).toBe("a c");
-  });
-  it("resolves Tailwind conflicts (last value wins)", () => {
-    expect(cn("text-sm", "text-lg")).toBe("text-lg");
-  });
-  it("handles undefined gracefully", () => {
-    expect(cn("a", undefined, "b")).toBe("a b");
   });
 });

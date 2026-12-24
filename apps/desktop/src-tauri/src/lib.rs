@@ -74,6 +74,7 @@ pub fn run() {
             commands::system::list_whisper_models,
             commands::system::get_pipeline_status,
             commands::system::list_ollama_models,
+            commands::system::ollama_is_here,
             commands::system::get_audio_server_config,
             commands::system::save_hf_token,
             commands::system::remove_hf_token,

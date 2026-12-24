@@ -7,197 +7,150 @@ vi.mock("@/features/transcription/actions", () => ({
 }));
 
 import { saveTranscript } from "@/features/transcription/actions";
+import { useTranscripts } from "../transcripts";
 import { useTranscriptEdit } from "./use-transcript-edit";
 
 const mockSaveTranscript = vi.mocked(saveTranscript);
+const PATH = "/transcripts/j1.json";
 
 const transcript: TranscriptData = {
   schema_version: 1,
   job_id: "j1",
   language: "en",
   input_path: "/audio/test.mp3",
+  speaker_names: { SPEAKER_0: "Alice" },
   segments: [
-    { start_ms: 0, end_ms: 1_000, text: "Hello", speaker: "SPEAKER_0" },
-    { start_ms: 1_000, end_ms: 2_000, text: "World", speaker: "SPEAKER_1" },
+    { start_ms: 0, end_ms: 1_000, text: " Hello", speaker: "SPEAKER_0" },
+    { start_ms: 1_000, end_ms: 2_000, text: " World", speaker: "SPEAKER_1" },
   ],
 };
 
-function makeParams(overrides: Record<string, unknown> = {}) {
-  return {
-    transcriptPath: "/transcripts/j1.json",
-    data: transcript,
-    setData: vi.fn(),
-    speakerNames: { SPEAKER_0: "Alice" },
-    setSpeakerNames: vi.fn(),
-    ...overrides,
-  };
-}
+const editor = (data: TranscriptData | null = transcript) =>
+  renderHook(() => useTranscriptEdit(PATH, data)).result;
+
+type Editor = ReturnType<typeof editor>;
+const texts = (result: Editor) => result.current.edit?.segments.map((s) => s.text);
+const save = (result: Editor) => act(() => result.current.save());
+const saved = () => mockSaveTranscript.mock.calls[0][1];
 
 beforeEach(() => {
-  mockSaveTranscript.mockReset();
+  mockSaveTranscript.mockReset().mockResolvedValue(undefined);
+  useTranscripts.setState({ byPath: {}, errors: {} });
 });
 
-describe("initial state", () => {
-  it("starts idle with no edit data", () => {
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
-    expect(result.current.isEditing).toBe(false);
-    expect(result.current.editData).toBeNull();
-    expect(result.current.isSaving).toBe(false);
-    expect(result.current.saveError).toBeNull();
+describe("correcting", () => {
+  it("starts idle", () => {
+    const result = editor();
+    expect(result.current).toMatchObject({
+      isEditing: false,
+      changed: false,
+      isSaving: false,
+      saveError: null,
+    });
   });
-});
 
-describe("enter", () => {
-  it("transitions to editing and provides a copy of the data", () => {
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
-    act(() => result.current.enter());
-    expect(result.current.isEditing).toBe(true);
-    expect(result.current.editData).toEqual(transcript);
-  });
-  it("deep-clones data — editData is a different reference than the original", () => {
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
-    act(() => result.current.enter());
-    expect(result.current.editData).not.toBe(transcript);
-    expect(result.current.editData?.segments).not.toBe(transcript.segments);
-  });
-  it("is a no-op when data prop is null", () => {
-    const { result } = renderHook(() => useTranscriptEdit(makeParams({ data: null })));
-    act(() => result.current.enter());
-    expect(result.current.isEditing).toBe(false);
-  });
-  it("re-entering from editing discards pending changes", () => {
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
+  it("leaves the text it started from as it was", () => {
+    const result = editor();
     act(() => result.current.enter());
     act(() => result.current.changeSegmentText(0, "Modified"));
-    act(() => result.current.enter()); // re-enter with original data
-    expect(result.current.editData?.segments[0].text).toBe("Hello");
+    expect(texts(result)).toEqual(["Modified", " World"]);
+    expect(transcript.segments[0].text).toBe(" Hello");
   });
-});
 
-describe("cancel", () => {
-  it("returns to idle phase", () => {
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
+  it("does not start without a text", () => {
+    const result = editor(null);
     act(() => result.current.enter());
+    expect(result.current.isEditing).toBe(false);
+  });
+
+  it("forgets the changes on cancel", () => {
+    const result = editor();
+    act(() => result.current.enter());
+    act(() => result.current.changeSegmentText(0, "Modified"));
     act(() => result.current.cancel());
-    expect(result.current.isEditing).toBe(false);
-    expect(result.current.editData).toBeNull();
+    expect(result.current).toMatchObject({ isEditing: false, changed: false });
+    act(() => result.current.enter());
+    expect(texts(result)).toEqual([" Hello", " World"]);
   });
 });
 
-describe("segment mutations", () => {
-  it("changeSegmentText updates text at the given index", () => {
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
+describe("what counts as a change", () => {
+  it.each([
+    ["new words", (r: Editor) => r.current.changeSegmentText(0, "Hi"), true],
+    ["another voice", (r: Editor) => r.current.changeSegmentSpeaker(1, "SPEAKER_0"), true],
+    ["a new name", (r: Editor) => r.current.renameVoice("SPEAKER_1", "Bob"), true],
+    [
+      "the same words without the space",
+      (r: Editor) => r.current.changeSegmentText(0, "Hello"),
+      false,
+    ],
+    ["an emptied phrase", (r: Editor) => r.current.changeSegmentText(0, "  "), false],
+    ["the name it has", (r: Editor) => r.current.renameVoice("SPEAKER_0", "Alice"), false],
+    ["the name it goes by", (r: Editor) => r.current.renameVoice("SPEAKER_1", "Voice 2"), false],
+  ])("%s", (_, change, changed) => {
+    const result = editor();
     act(() => result.current.enter());
-    act(() => result.current.changeSegmentText(0, "Updated"));
-    expect(result.current.editData?.segments[0].text).toBe("Updated");
+    act(() => change(result));
+    expect(result.current.changed).toBe(changed);
   });
-  it("changeSegmentText does not mutate other segments", () => {
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
+});
+
+describe("saving", () => {
+  it("writes the corrected text with voices and names", async () => {
+    const result = editor();
+    act(() => result.current.enter());
+    act(() => result.current.changeSegmentText(0, " Hi there "));
+    act(() => result.current.changeSegmentSpeaker(1, "SPEAKER_0"));
+    act(() => result.current.renameVoice("SPEAKER_1", "  Bob "));
+    await save(result);
+    expect(mockSaveTranscript).toHaveBeenCalledWith(PATH, expect.anything());
+    expect(saved().segments.map((s) => [s.text, s.speaker])).toEqual([
+      ["Hi there", "SPEAKER_0"],
+      [" World", "SPEAKER_0"],
+    ]);
+    expect(saved().speaker_names).toEqual({ SPEAKER_0: "Alice", SPEAKER_1: "Bob" });
+  });
+
+  it("keeps the words of an emptied phrase and drops an emptied name", async () => {
+    const result = editor();
+    act(() => result.current.enter());
+    act(() => result.current.changeSegmentText(1, ""));
+    act(() => result.current.renameVoice("SPEAKER_0", ""));
+    await save(result);
+    expect(saved().segments[1].text).toBe(" World");
+    expect(saved().speaker_names).toBeUndefined();
+  });
+
+  it("ends the editing, and the other screens read the corrected text", async () => {
+    const result = editor();
+    act(() => result.current.enter());
+    act(() => result.current.changeSegmentText(0, "Corrected"));
+    await save(result);
+    expect(result.current).toMatchObject({ isEditing: false, isSaving: false });
+    expect(useTranscripts.getState().byPath[PATH]?.segments[0].text).toBe("Corrected");
+  });
+
+  it.each([
+    ["disk full", "disk full"],
+    [new Error("system error"), "Failed to save. Try again."],
+  ])("keeps the changes when it fails", async (failure, message) => {
+    mockSaveTranscript.mockRejectedValue(failure);
+    const result = editor();
     act(() => result.current.enter());
     act(() => result.current.changeSegmentText(0, "Changed"));
-    expect(result.current.editData?.segments[1].text).toBe("World");
+    await save(result);
+    expect(result.current).toMatchObject({
+      isEditing: true,
+      changed: true,
+      isSaving: false,
+      saveError: message,
+    });
+    expect(texts(result)?.[0]).toBe("Changed");
+    expect(useTranscripts.getState().byPath[PATH]).toBeUndefined();
   });
-  it("changeSegmentSpeaker updates the speaker at the given index", () => {
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
-    act(() => result.current.enter());
-    act(() => result.current.changeSegmentSpeaker(0, null));
-    expect(result.current.editData?.segments[0].speaker).toBeNull();
-  });
-  it("segment mutations produce a new array reference (immutable update)", () => {
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
-    act(() => result.current.enter());
-    const before = result.current.editData?.segments;
-    act(() => result.current.changeSegmentText(0, "Changed"));
-    expect(result.current.editData?.segments).not.toBe(before);
-  });
-});
 
-describe("save — success", () => {
-  it("calls saveTranscript with the correct path and data", async () => {
-    mockSaveTranscript.mockResolvedValue(undefined);
-    const params = makeParams();
-    const { result } = renderHook(() => useTranscriptEdit(params));
-    act(() => result.current.enter());
-    await act(async () => {
-      await result.current.save();
-    });
-    expect(mockSaveTranscript).toHaveBeenCalledWith(
-      "/transcripts/j1.json",
-      expect.objectContaining({ job_id: "j1" })
-    );
-  });
-  it("calls setData with the saved transcript", async () => {
-    mockSaveTranscript.mockResolvedValue(undefined);
-    const params = makeParams();
-    const { result } = renderHook(() => useTranscriptEdit(params));
-    act(() => result.current.enter());
-    await act(async () => {
-      await result.current.save();
-    });
-    expect(params.setData).toHaveBeenCalledOnce();
-  });
-  it("returns to idle after a successful save", async () => {
-    mockSaveTranscript.mockResolvedValue(undefined);
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
-    act(() => result.current.enter());
-    await act(async () => {
-      await result.current.save();
-    });
-    expect(result.current.isEditing).toBe(false);
-    expect(result.current.isSaving).toBe(false);
-  });
-  it("bakes speaker_names from prop into the saved data", async () => {
-    mockSaveTranscript.mockResolvedValue(undefined);
-    const params = makeParams({ speakerNames: { SPEAKER_0: "Alice" } });
-    const { result } = renderHook(() => useTranscriptEdit(params));
-    act(() => result.current.enter());
-    await act(async () => {
-      await result.current.save();
-    });
-    const saved = mockSaveTranscript.mock.calls[0][1];
-    expect(saved.speaker_names).toEqual({ SPEAKER_0: "Alice" });
-  });
-});
-
-describe("save — failure", () => {
-  it("sets saveError and stays in editing phase", async () => {
-    mockSaveTranscript.mockRejectedValue("disk full");
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
-    act(() => result.current.enter());
-    await act(async () => {
-      await result.current.save();
-    });
-    expect(result.current.isSaving).toBe(false);
-    expect(result.current.isEditing).toBe(true);
-    expect(result.current.saveError).toBe("disk full");
-  });
-  it("preserves editData after a failed save", async () => {
-    mockSaveTranscript.mockRejectedValue("disk full");
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
-    act(() => result.current.enter());
-    act(() => result.current.changeSegmentText(0, "Changed"));
-    await act(async () => {
-      await result.current.save();
-    });
-    expect(result.current.editData?.segments[0].text).toBe("Changed");
-  });
-  it("uses fallback message for non-string errors", async () => {
-    mockSaveTranscript.mockRejectedValue(new Error("system error"));
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
-    act(() => result.current.enter());
-    await act(async () => {
-      await result.current.save();
-    });
-    expect(result.current.saveError).toBe("Failed to save. Try again.");
-  });
-});
-
-describe("save — guard", () => {
-  it("is a no-op when not in editing phase", async () => {
-    const { result } = renderHook(() => useTranscriptEdit(makeParams()));
-    await act(async () => {
-      await result.current.save();
-    });
+  it("writes nothing when nothing is being corrected", async () => {
+    await save(editor());
     expect(mockSaveTranscript).not.toHaveBeenCalled();
   });
 });

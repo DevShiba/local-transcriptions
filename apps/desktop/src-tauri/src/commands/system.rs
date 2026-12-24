@@ -178,6 +178,18 @@ pub async fn list_ollama_models(
     ollama::list_models(&base_url).await
 }
 
+/// Whether the Ollama the app would ask is this computer. With no address in the settings it
+/// is the one the app was started with, which the screens cannot see.
+#[tauri::command]
+pub fn ollama_is_here(
+    state: State<'_, AppState>,
+    ollama_base_url: Option<String>,
+) -> Result<bool, String> {
+    let base_url =
+        ollama::resolve_local_base_url(ollama_base_url.as_deref(), &state.ollama_base_url)?;
+    Ok(ollama::is_loopback(&base_url))
+}
+
 /// Write-only by design: there is no command that returns the stored token.
 #[tauri::command]
 pub async fn save_hf_token(token: String) -> Result<(), String> {

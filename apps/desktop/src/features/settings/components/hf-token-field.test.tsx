@@ -24,7 +24,7 @@ function renderField(savedInApp = false) {
       onChanged={onChanged}
     />
   );
-  return { onChanged, input: screen.getByLabelText("Hugging Face token") as HTMLInputElement };
+  return { onChanged, input: screen.getByLabelText("Hugging Face key") as HTMLInputElement };
 }
 
 beforeEach(() => {

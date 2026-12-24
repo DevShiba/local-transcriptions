@@ -186,3 +186,8 @@ export async function translateTranscript(params: {
     ollamaBaseUrl: params.ollamaBaseUrl ?? null,
   });
 }
+
+/** Whether the Ollama the app would ask is this computer, not another one on the network. */
+export async function ollamaIsHere(ollamaBaseUrl?: string): Promise<boolean> {
+  return invoke<boolean>("ollama_is_here", { ollamaBaseUrl: ollamaBaseUrl ?? null });
+}

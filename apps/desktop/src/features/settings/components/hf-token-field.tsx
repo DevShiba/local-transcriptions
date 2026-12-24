@@ -1,8 +1,5 @@
 import type React from "react";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { type HfTokenStatus, removeHfToken, saveHfToken } from "@/features/transcription/actions";
 import { tauriError } from "@/lib/utils";
 
@@ -43,51 +40,50 @@ export function HfTokenField({
   }
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-start justify-between gap-4">
+    <>
+      <form className="set" onSubmit={onSubmit}>
         <div>
-          <Label htmlFor="hf-token" className="text-sm">
-            Hugging Face token
-          </Label>
-          <p className="text-xs text-muted-foreground">
+          <label htmlFor="hf-token">
+            <b>Hugging Face key</b>
+          </label>
+          <span>
             {status?.savedInApp
               ? `Saved in ${storeName}. Paste a new one to replace it.`
-              : `Needed for speaker diarization. Stored in ${storeName}, never shown again.`}
-          </p>
+              : `Needed once, to download the model above. Stored in ${storeName}, never shown again.`}
+          </span>
         </div>
-        {status?.savedInApp && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            onClick={() => void run(removeHfToken, "Could not remove the token.")}
-          >
-            Remove
-          </Button>
-        )}
-      </div>
-      <form className="flex gap-2" onSubmit={onSubmit}>
-        <Input
-          id="hf-token"
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder="hf_…"
-          aria-invalid={error !== null}
-          className="font-mono text-xs"
-        />
-        <Button type="submit" size="sm" disabled={busy || draft.trim() === ""}>
-          Save
-        </Button>
+        <span className="join">
+          <input
+            id="hf-token"
+            className="field"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Paste the key"
+            aria-invalid={error !== null}
+          />
+          <button type="submit" className="tool" disabled={busy || draft.trim() === ""}>
+            Save
+          </button>
+          {status?.savedInApp && (
+            <button
+              type="button"
+              className="tool"
+              disabled={busy}
+              onClick={() => void run(removeHfToken, "Could not remove the token.")}
+            >
+              Remove
+            </button>
+          )}
+        </span>
       </form>
       {error && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="note">
           {error}
         </p>
       )}
-    </div>
+    </>
   );
 }
