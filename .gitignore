@@ -2,6 +2,7 @@
 .agents/
 .codex/
 claude.md
+CLAUDE.md
 apps/desktop/README.md
 apps/desktop/skills-lock.json
 .venv/
