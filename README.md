@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-![App screenshot](https://github.com/user-attachments/assets/e6141dd3-e863-4863-9cc2-d37c67c64b63)
+![The main screen: one recording as a landscape, the others in a row below](docs/screenshot.jpg)
 
 A local-first audio transcription and analysis pipeline. All processing happens on your machine — no cloud APIs, no data leaving your system.
 
@@ -39,11 +39,13 @@ scripts/                — Build helpers for whisper.cpp
 - Streaming output in the desktop app
 
 **Desktop app**
+- Every recording is a landscape of its own; the voice is the wind while it plays, and night turns to day while it is transcribed
 - Drag-and-drop audio files or paste a URL
+- Read, search, correct, translate (side by side) and save a transcript
 - Audio playback with volume control
-- Tag-based organization
-- Copy transcript to clipboard
-- Per-job summaries with delete confirmation
+- Search recordings by name, tag or anything said in them
+- Summaries, one recording or several, with delete confirmation
+- Movement can be set to always, only while busy, or never; reduced motion keeps the picture still
 
 ---
 
